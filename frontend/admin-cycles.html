@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Expense Cycles — MYFITNESS - SALES TEAM Expense Management</title>
+<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+async function main() {
+  const content = renderLayout('Expense Cycles');
+  if (!content) return;
+
+  content.innerHTML = `
+    <div class="flex between mb-8">
+      <div class="flex gap-8">
+        <input type="number" id="year" placeholder="Year" style="width:100px" value="${new Date().getFullYear()}" />
+        <select id="month">${Array.from({length:12},(_,i)=>`<option value="${i+1}">${new Date(2000,i,1).toLocaleString('en-US',{month:'long'})}</option>`).join('')}</select>
+      </div>
+      <button class="primary" id="openBtn">+ Open New Cycle</button>
+    </div>
+    <div class="card"><div class="table-wrap"><table>
+      <thead><tr><th>Cycle</th><th>Status</th><th>Submission Deadline</th><th>ASM Deadline</th><th>Compliance Deadline</th><th>Payroll Deadline</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div></div>
+  `;
+
+  async function load() {
+    const cycles = await api('/cycles');
+    document.getElementById('rows').innerHTML = cycles.map((c) => `
+      <tr>
+        <td>${fmtCycleShort(c.label)}</td>
+        <td><span class="badge ${c.status === 'OPEN' ? 'green' : c.status === 'CLOSED' ? 'gray' : 'blue'}">${c.status.replace(/_/g,' ')}</span></td>
+        <td>${fmtDate(c.submissionDeadline)}</td><td>${fmtDate(c.smReviewDeadline)}</td><td>${fmtDate(c.complianceDeadline)}</td><td>${fmtDate(c.payrollDeadline)}</td>
+        <td>
+          ${c.status !== 'CLOSED' ? `<button class="small" onclick="closeCycle('${c.id}')">Close</button>` : `<button class="small" onclick="reopenCycle('${c.id}')">Reopen</button>`}
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  document.getElementById('openBtn').addEventListener('click', async () => {
+    try {
+      await api('/cycles', { method: 'POST', body: { year: Number(document.getElementById('year').value), month: Number(document.getElementById('month').value) } });
+      toast('Cycle opened', 'success');
+      await load();
+    } catch (err) { toast(err.message, 'error'); }
+  });
+
+  window.closeCycle = async (id) => {
+    if (!confirm('Close this cycle? Normal users will no longer be able to modify financial data.')) return;
+    await api(`/cycles/${id}/close`, { method: 'POST' });
+    await load();
+  };
+  window.reopenCycle = async (id) => {
+    const reason = prompt('Reason for reopening this closed cycle (mandatory):');
+    if (!reason) return;
+    try {
+      await api(`/cycles/${id}/reopen`, { method: 'POST', body: { reason } });
+      await load();
+    } catch (err) { toast(err.message, 'error'); }
+  };
+
+  await load();
+}
+main().catch((e) => toast(e.message, 'error'));
+</script>
+</body>
+</html>

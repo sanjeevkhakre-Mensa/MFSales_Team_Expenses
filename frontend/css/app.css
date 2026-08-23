@@ -1,0 +1,461 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+:root {
+  --bg: #eef1f7;
+  --surface: #ffffff;
+  --surface-2: #f6f5fb;
+  --border: #e7e6f0;
+  --text: #16181f;
+  --text-muted: #6c7180;
+  --text-faint: #9a9fac;
+  --primary: #4f5fd6;
+  --primary-dark: #3a48b8;
+  --primary-light: #7c88e6;
+  --primary-bg: #e8e9fb;
+  --accent-2: #2fb6ac;
+  --ink-pill: #14151b;
+  --ink-pill-hover: #292a33;
+  --ink-pill-text: #ffffff;
+  --topbar-bg: rgba(238, 241, 247, 0.7);
+
+  /* MyFitness's own real brand blue (myfitness.in --colorBtnPrimary), used for the sidebar
+     wordmark, the active nav item's icon accent, and the topbar's brand edge — never as a
+     small-text-on-background color pairing, since #00aeef's contrast against white/black is
+     too low for that (fine for a logotype, which WCAG exempts, and for accents/icons). */
+  --brand-blue: #00aeef;
+  --brand-blue-light: #5cd6ff;
+  /* The active pill is DARK in light mode (see --ink-pill below), so the base brand blue
+     already has plenty of contrast riding on it — only dark mode needs a darker variant. */
+  --brand-blue-on-pill: var(--brand-blue);
+  /* --surface is light in light mode, so an icon/border sitting directly on it (topbar
+     icon buttons) needs a darker blue to clear 3:1 — the inverse of --brand-blue-on-pill. */
+  --brand-blue-on-surface: #00688f;
+  --brand-blue-bg: rgba(0, 174, 239, 0.1);
+
+  --sidebar-bg: #ffffff;
+  --sidebar-text: #6c7180;
+
+  --mint: #cdf2df;
+  --mint-ink: #197a52;
+  --teal: #c3edea;
+  --teal-ink: #187b76;
+  --lavender: #e2dbf9;
+  --lavender-ink: #5b46b8;
+  --pink: #fbdde8;
+  --pink-ink: #a83d68;
+
+  --green: #1f9d63;
+  --green-bg: #d9f5e6;
+  --green-solid: #1f9d63;
+  --yellow: #a17615;
+  --yellow-bg: #fbf0d3;
+  --orange: #b5580f;
+  --orange-bg: #fce6d3;
+  --red: #c23b4d;
+  --red-bg: #fbdfe4;
+  --red-solid: #c23b4d;
+
+  --radius: 20px;
+  --radius-sm: 13px;
+  --shadow-sm: 0 1px 2px rgba(30, 30, 60, 0.04), 0 2px 10px rgba(30, 30, 60, 0.05);
+  --shadow-md: 0 16px 36px -14px rgba(30, 30, 60, 0.16), 0 4px 10px rgba(30, 30, 60, 0.05);
+  --shadow-focus: 0 0 0 3.5px rgba(79, 95, 214, 0.16);
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  font-family: "Plus Jakarta Sans", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+/* Dark mode — an explicit toggle (persisted, see js/theme.js) wins over the OS setting;
+   with no explicit choice, prefers-color-scheme decides. Every token below has a light
+   definition above already, so nothing renders unstyled if a new one gets missed here. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12141c;
+    --surface: #1b1d28;
+    --surface-2: #232531;
+    --border: rgba(255, 255, 255, 0.09);
+    --text: #eef0f6;
+    --text-muted: #a7acbd;
+    --text-faint: #757b8c;
+    --primary: #6c78e8;
+    --primary-dark: #838ef0;
+    --primary-light: #9aa3f2;
+    --primary-bg: rgba(108, 120, 232, 0.18);
+    --accent-2: #3fd0c4;
+    --ink-pill: #eef0f6;
+    --ink-pill-hover: #ffffff;
+    --ink-pill-text: #14151b;
+    --topbar-bg: rgba(18, 20, 28, 0.72);
+
+    --brand-blue: #00aeef;
+    --brand-blue-light: #23c3ff;
+    /* The active pill inverts to a LIGHT background in dark mode (see --ink-pill below), so
+       the icon riding on it needs a darker blue than the logotype does to stay ≥3:1. */
+    --brand-blue-on-pill: #00688f;
+    /* --surface is dark in dark mode, so the base brand blue already contrasts fine here —
+       the inverse situation from light mode's --brand-blue-on-surface. */
+    --brand-blue-on-surface: var(--brand-blue);
+    --brand-blue-bg: rgba(0, 174, 239, 0.18);
+
+    --sidebar-bg: #1b1d28;
+    --sidebar-text: #a7acbd;
+
+    --mint: rgba(31, 157, 99, 0.22); --mint-ink: #6fe3ab;
+    --teal: rgba(47, 182, 172, 0.22); --teal-ink: #6fe0d6;
+    --lavender: rgba(91, 70, 184, 0.3); --lavender-ink: #b8aef5;
+    --pink: rgba(168, 61, 104, 0.28); --pink-ink: #f2a0c0;
+
+    --green: #4ade95; --green-bg: rgba(31, 157, 99, 0.18);
+    --yellow: #e8c85c; --yellow-bg: rgba(161, 118, 21, 0.22);
+    --orange: #f2a35f; --orange-bg: rgba(181, 88, 15, 0.22);
+    --red: #f27f91; --red-bg: rgba(194, 59, 77, 0.22);
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 10px rgba(0, 0, 0, 0.2);
+    --shadow-md: 0 16px 36px -14px rgba(0, 0, 0, 0.55), 0 4px 10px rgba(0, 0, 0, 0.3);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12141c;
+  --surface: #1b1d28;
+  --surface-2: #232531;
+  --border: rgba(255, 255, 255, 0.09);
+  --text: #eef0f6;
+  --text-muted: #a7acbd;
+  --text-faint: #757b8c;
+  --primary: #6c78e8;
+  --primary-dark: #838ef0;
+  --primary-light: #9aa3f2;
+  --primary-bg: rgba(108, 120, 232, 0.18);
+  --accent-2: #3fd0c4;
+  --ink-pill: #eef0f6;
+  --ink-pill-hover: #ffffff;
+  --ink-pill-text: #14151b;
+  --topbar-bg: rgba(18, 20, 28, 0.72);
+
+  --brand-blue: #00aeef;
+  --brand-blue-light: #23c3ff;
+  --brand-blue-on-pill: #00688f;
+  --brand-blue-on-surface: var(--brand-blue);
+  --brand-blue-bg: rgba(0, 174, 239, 0.18);
+
+  --sidebar-bg: #1b1d28;
+  --sidebar-text: #a7acbd;
+
+  --mint: rgba(31, 157, 99, 0.22); --mint-ink: #6fe3ab;
+  --teal: rgba(47, 182, 172, 0.22); --teal-ink: #6fe0d6;
+  --lavender: rgba(91, 70, 184, 0.3); --lavender-ink: #b8aef5;
+  --pink: rgba(168, 61, 104, 0.28); --pink-ink: #f2a0c0;
+
+  --green: #4ade95; --green-bg: rgba(31, 157, 99, 0.18);
+  --yellow: #e8c85c; --yellow-bg: rgba(161, 118, 21, 0.22);
+  --orange: #f2a35f; --orange-bg: rgba(181, 88, 15, 0.22);
+  --red: #f27f91; --red-bg: rgba(194, 59, 77, 0.22);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 10px rgba(0, 0, 0, 0.2);
+  --shadow-md: 0 16px 36px -14px rgba(0, 0, 0, 0.55), 0 4px 10px rgba(0, 0, 0, 0.3);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-size: 14px; -webkit-font-smoothing: antialiased; }
+a { color: var(--primary); text-decoration: none; }
+h1, h2, h3, h4 { margin: 0 0 4px 0; font-weight: 700; letter-spacing: -0.01em; }
+p { margin: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}
+
+.app-shell { display: flex; min-height: 100vh; }
+
+/* Sidebar */
+.sidebar {
+  width: 240px;
+  background: var(--sidebar-bg);
+  color: var(--sidebar-text);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 14px;
+  border-right: 1px solid var(--border);
+  transition: width .2s var(--ease), padding .2s var(--ease);
+  overflow: hidden;
+}
+.sidebar .brand {
+  /* Real MyFitness brand blue (myfitness.in), not a generic accent — a brand wordmark is
+     exempt from text-contrast rules (WCAG 1.4.3), so the raw brand color is fine here even
+     though it's too light-on-white for running text. */
+  color: var(--brand-blue);
+  font-weight: 800;
+  font-size: 15px;
+  padding: 6px 10px 20px 10px;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.sidebar .brand small { display: block; font-weight: 500; color: var(--text-faint); font-size: 11px; margin-top: 2px; }
+.sidebar .brand-short { display: none; }
+.sidebar nav { display: flex; flex-direction: column; gap: 3px; flex: 1; overflow-y: auto; overflow-x: hidden; }
+.sidebar a.nav-link {
+  color: var(--sidebar-text);
+  padding: 10px 14px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+  transition: background .2s var(--ease), color .2s var(--ease), transform .2s var(--ease);
+}
+.sidebar a.nav-link svg { flex-shrink: 0; opacity: .7; transition: opacity .2s var(--ease); }
+.sidebar a.nav-link:hover svg { opacity: 1; }
+.sidebar a.nav-link:hover { background: var(--brand-blue-bg); color: var(--text); }
+.sidebar a.nav-link.active { background: var(--ink-pill); color: var(--ink-pill-text); box-shadow: 0 6px 16px -6px rgba(20, 21, 27, 0.45); }
+/* The active pill keeps its proven dark/white contrast for the label — only the icon picks
+   up the real brand blue, which reads clearly against the dark pill (~7.5:1) without ever
+   putting brand blue behind small text. */
+.sidebar a.nav-link.active svg { opacity: 1; stroke: var(--brand-blue-on-pill); }
+.sidebar .nav-section { color: var(--text-faint); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; padding: 16px 14px 6px; white-space: nowrap; }
+
+/* Collapsible nav group (e.g. Approvals) — a clickable section header that shows/hides the
+   links beneath it, remembering the user's choice (see toggleNavSection in layout.js). */
+.nav-section-toggle {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 16px 14px 6px;
+  white-space: nowrap;
+  transition: color .2s var(--ease);
+}
+.nav-section-toggle:hover { color: var(--text-muted); }
+.nav-section-toggle svg { width: 12px; height: 12px; flex-shrink: 0; opacity: .7; transform: rotate(90deg); transition: transform .2s var(--ease); }
+.nav-section-links { display: flex; flex-direction: column; gap: 3px; }
+.nav-section-group.collapsed .nav-section-toggle svg { transform: rotate(0deg); }
+.nav-section-group.collapsed .nav-section-links { display: none; }
+
+/* Collapsed sidebar: icons only, no page reflow of the nav links themselves — just width */
+.sidebar.collapsed { width: 72px; padding: 20px 10px; }
+.sidebar.collapsed .brand { padding: 6px 0 20px; text-align: center; }
+.sidebar.collapsed .brand-full { display: none; }
+.sidebar.collapsed .brand-short { display: block; }
+.sidebar.collapsed .nav-section { display: none; }
+.sidebar.collapsed .nav-section-toggle { display: none; }
+.sidebar.collapsed .nav-section-group.collapsed .nav-section-links { display: flex; }
+.sidebar.collapsed a.nav-link { justify-content: center; padding: 10px; }
+.sidebar.collapsed a.nav-link span { display: none; }
+
+/* Main area */
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.topbar {
+  height: 64px;
+  /* The same brand-blue banner treatment as myfitness.in's own announcement bar — solid,
+     not the old translucent glass, and the same in both themes since it's a brand statement
+     rather than a surface that should adapt to light/dark. */
+  background: linear-gradient(90deg, var(--brand-blue) 0%, var(--brand-blue-light) 50%, var(--brand-blue) 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 26px;
+  position: sticky; top: 0; z-index: 10;
+  box-shadow: 0 2px 12px rgba(0, 90, 130, 0.25);
+}
+.topbar .left { display: flex; align-items: center; gap: 16px; }
+.topbar .page-title { font-size: 18px; font-weight: 800; color: #ffffff; }
+.topbar-select { width: 170px; padding: 8px 12px; font-size: 12.5px; font-weight: 600; }
+.topbar .right { display: flex; align-items: center; gap: 16px; }
+.icon-btn {
+  width: 38px; height: 38px; padding: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: #ffffff; border: 1.5px solid rgba(255, 255, 255, 0.6); color: var(--brand-blue-on-surface);
+  transition: background .18s var(--ease), border-color .18s var(--ease), transform .18s var(--ease);
+}
+.icon-btn:hover { background: #ffffff; border-color: #ffffff; transform: translateY(-1px); }
+.user-chip { display: flex; align-items: center; gap: 10px; font-size: 13px; color: rgba(255, 255, 255, 0.85); }
+.user-chip .user-name { font-weight: 600; color: #ffffff; }
+.user-chip .avatar {
+  width: 34px; height: 34px; border-radius: 50%;
+  /* White disc + brand-blue initials, matching the icon buttons either side of it, so all
+     three circular controls read as one consistent language against the blue banner. */
+  background: #ffffff;
+  color: var(--brand-blue-on-surface);
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 13px;
+  box-shadow: var(--shadow-sm);
+}
+.content { padding: 26px; flex: 1; animation: fadeUp .4s var(--ease); }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+button, .btn {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  padding: 9px 18px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background .18s var(--ease), border-color .18s var(--ease), box-shadow .18s var(--ease), transform .12s var(--ease);
+}
+button:hover { background: var(--surface-2); border-color: #d8d7e8; }
+button:active { transform: scale(0.97); }
+button.primary { background: var(--ink-pill); color: var(--ink-pill-text); border-color: transparent; box-shadow: 0 6px 16px -6px rgba(20, 21, 27, 0.45); }
+button.primary:hover { background: var(--ink-pill-hover); }
+button.danger { background: var(--red-bg); color: var(--red); border-color: transparent; }
+button.ghost { background: transparent; border-color: transparent; }
+button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+button.small { padding: 6px 13px; font-size: 12px; }
+
+input, select, textarea {
+  font-family: inherit;
+  font-size: 13px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 9px 12px;
+  background: var(--surface);
+  color: var(--text);
+  width: 100%;
+  transition: border-color .18s var(--ease), box-shadow .18s var(--ease);
+}
+input:hover, select:hover, textarea:hover { border-color: #cfcee2; }
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: var(--shadow-focus);
+}
+label { font-size: 12.5px; font-weight: 700; color: var(--text-muted); display: block; margin-bottom: 5px; }
+.field { margin-bottom: 12px; }
+.grid { display: grid; gap: 16px; }
+.grid.cols-2 { grid-template-columns: 1fr 1fr; }
+.grid.cols-3 { grid-template-columns: 1fr 1fr 1fr; }
+.grid.cols-4 { grid-template-columns: repeat(4, 1fr); }
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  padding: 20px;
+  transition: box-shadow .25s var(--ease), transform .25s var(--ease);
+}
+.card:hover { box-shadow: var(--shadow-md); }
+/* Only for cards stacked directly in normal document flow — a .grid already spaces its own
+   children with `gap`, so this must not also apply there, or side-by-side cards in a grid
+   row get pushed down and end up shorter than their neighbors. */
+.card + .card { margin-top: 16px; }
+.grid > .card + .card { margin-top: 0; }
+.card .card-title { font-size: 14px; font-weight: 800; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
+
+.kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; margin-bottom: 20px; }
+.kpi {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow .25s var(--ease), transform .25s var(--ease);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.kpi:hover { box-shadow: var(--shadow-md); transform: translateY(-2px); }
+.kpi .kpi-icon {
+  flex-shrink: 0; width: 38px; height: 38px; border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--lavender); color: var(--lavender-ink);
+  font-size: 16px;
+}
+.kpi .kpi-icon.mint { background: var(--mint); color: var(--mint-ink); }
+.kpi .kpi-icon.teal { background: var(--teal); color: var(--teal-ink); }
+.kpi .kpi-icon.pink { background: var(--pink); color: var(--pink-ink); }
+.kpi .kpi-icon.amber { background: var(--yellow-bg); color: var(--yellow); }
+.kpi .kpi-icon.red { background: var(--red-bg); color: var(--red); }
+
+.kpi-group + .kpi-group { margin-top: 22px; }
+.kpi-group-label { font-size: 12px; font-weight: 800; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 10px; }
+.kpi .kpi-body { min-width: 0; }
+.kpi .kpi-label { font-size: 12px; color: var(--text-muted); font-weight: 700; }
+.kpi .kpi-value { font-size: 23px; font-weight: 800; margin-top: 3px; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.kpi .kpi-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+table { width: 100%; border-collapse: separate; border-spacing: 0 8px; font-size: 13px; }
+th { text-align: left; color: var(--text-muted); font-weight: 700; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.03em; padding: 4px 14px; border: none; }
+td { padding: 13px 14px; border: none; background: var(--surface); }
+tr:not(:has(th)) { box-shadow: var(--shadow-sm); border-radius: var(--radius-sm); }
+td:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+td:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+tr td { transition: background-color .15s var(--ease); }
+tr:hover td { background: var(--surface-2); }
+tr.sunday-row td { background: var(--red-bg); }
+tr.sunday-row:hover td { background: var(--red-bg); filter: brightness(0.97); }
+.table-wrap { overflow-x: auto; padding: 2px; }
+.table-wrap.scrollable { max-height: 62vh; overflow-y: auto; }
+.table-wrap.scrollable th { position: sticky; top: 0; background: var(--bg); z-index: 1; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+@keyframes rowIn { from { opacity: 0; transform: translateY(-4px); background-color: var(--primary-bg); } to { opacity: 1; transform: translateY(0); } }
+tr.row-added td { animation: rowIn .5s var(--ease); }
+
+.badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+.badge.green { background: var(--green-bg); color: var(--green); }
+.badge.yellow { background: var(--yellow-bg); color: var(--yellow); }
+.badge.orange { background: var(--orange-bg); color: var(--orange); }
+.badge.red { background: var(--red-bg); color: var(--red); }
+.badge.gray { background: var(--surface-2); color: var(--text-muted); }
+.badge.blue { background: var(--primary-bg); color: var(--primary); }
+
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.dot.green { background: var(--green); }
+.dot.yellow { background: var(--yellow); }
+.dot.orange { background: var(--orange); }
+.dot.red { background: var(--red); }
+
+.toast-stack { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 999; }
+.toast { background: var(--ink-pill); color: var(--ink-pill-text); padding: 11px 18px; border-radius: 999px; font-size: 13px; font-weight: 600; box-shadow: var(--shadow-md); min-width: 220px; animation: toastIn .3s var(--ease); }
+.toast.error { background: var(--red-solid); color: #fff; }
+.toast.success { background: var(--green-solid); color: #fff; }
+@keyframes toastIn { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
+.modal-backdrop { position: fixed; inset: 0; background: rgba(20, 21, 30, 0.45); display: flex; align-items: center; justify-content: center; z-index: 100; animation: fadeUp .2s var(--ease); backdrop-filter: blur(3px); }
+.modal { background: var(--surface); border-radius: var(--radius); padding: 24px; width: 440px; max-width: 92vw; box-shadow: var(--shadow-md); animation: modalIn .28s var(--ease); }
+@keyframes modalIn { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.modal h3 { margin-bottom: 14px; }
+.modal .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+.empty-state { text-align: center; padding: 50px 20px; color: var(--text-muted); }
+.empty-state h3 { color: var(--text); margin-bottom: 6px; }
+
+.timeline { border-left: 2px solid var(--border); margin-left: 8px; padding-left: 18px; display: flex; flex-direction: column; gap: 16px; }
+.timeline-item { position: relative; }
+.timeline-item::before { content: ""; position: absolute; left: -24px; top: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 3px var(--primary-bg); }
+.timeline-item .t-action { font-weight: 700; font-size: 13px; }
+.timeline-item .t-meta { font-size: 12px; color: var(--text-muted); }
+
+.tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); margin-bottom: 18px; padding-bottom: 2px; }
+.tabs button { border: none; background: transparent; border-radius: 999px; padding: 9px 16px; margin-right: 0; color: var(--text-muted); font-weight: 700; box-shadow: none; transition: color .18s var(--ease), background .18s var(--ease); }
+.tabs button:hover { background: var(--surface-2); }
+.tabs button.active { color: var(--ink-pill-text); background: var(--ink-pill); }
+
+.filters-bar { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; align-items: end; }
+.filters-bar .field { margin-bottom: 0; min-width: 150px; }
+
+.pill-nav { display: flex; gap: 6px; margin-bottom: 16px; }
+.pill-nav a { padding: 8px 16px; border-radius: 999px; background: var(--surface); border: 1.5px solid var(--border); font-size: 12.5px; font-weight: 700; color: var(--text-muted); transition: background .18s var(--ease), color .18s var(--ease), box-shadow .18s var(--ease); }
+.pill-nav a.active { background: var(--ink-pill); color: var(--ink-pill-text); border-color: transparent; box-shadow: 0 6px 16px -6px rgba(20, 21, 27, 0.45); }
+
+.text-muted { color: var(--text-muted); }
+.text-faint { color: var(--text-faint); }
+.mt-8 { margin-top: 8px; } .mt-16 { margin-top: 16px; } .mb-8 { margin-bottom: 8px; }
+.flex { display: flex; align-items: center; } .flex.between { justify-content: space-between; } .gap-8 { gap: 8px; }
+.spinner { width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

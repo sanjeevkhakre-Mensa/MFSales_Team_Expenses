@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>System Settings — MYFITNESS - SALES TEAM Expense Management</title>
+<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+const LABELS = {
+  ADMIN_PLANNING_DAYS: 'Admin/Planning Days per month',
+  MIN_TC_PER_DAY: 'Minimum TC (calls) per day',
+  DISTANCE_TOLERANCE_PERCENT: 'Distance variance tolerance (%)',
+  SUBMISSION_DAY_OF_MONTH: 'Submission deadline (day of following month)',
+  SM_REVIEW_DAY_OF_MONTH: 'ASM review deadline (day of following month)',
+  COMPLIANCE_DAY_OF_MONTH: 'Compliance verification deadline (day of following month)',
+  PAYROLL_DAY_OF_MONTH: 'HRBP/Payroll deadline (day of following month)',
+  CLAIM_NUMBER_PREFIX: 'Claim number prefix',
+};
+
+async function main() {
+  const content = renderLayout('System Settings');
+  if (!content) return;
+  content.innerHTML = `
+    <div class="card"><div class="card-title">Business Rule Parameters</div><div id="rows"></div></div>
+    <div class="card">
+      <div class="card-title">Data Maintenance</div>
+      <p class="text-muted" style="margin-bottom:12px">Export every claim in the system — regardless of status — with full line-item, deduction, document, and workflow-history detail, as an Excel workbook for a local backup.</p>
+      <button id="exportBackupBtn">Export Backup (All Expense Data)</button>
+    </div>
+  `;
+
+  const settings = await api('/settings');
+  const rows = document.getElementById('rows');
+  rows.innerHTML = settings.map((s) => `
+    <div class="grid cols-3" style="align-items:end;margin-bottom:10px">
+      <div><label>${LABELS[s.key] || s.key}</label><div class="text-muted" style="font-size:11px">${s.key}</div></div>
+      <div><input id="v_${s.key}" value="${s.value}" /></div>
+      <div><button onclick="save('${s.key}')">Save</button></div>
+    </div>
+  `).join('');
+
+  window.save = async (key) => {
+    const value = document.getElementById(`v_${key}`).value;
+    try {
+      await api(`/settings/${key}`, { method: 'PUT', body: { value } });
+      toast('Setting updated', 'success');
+    } catch (err) { toast(err.message, 'error'); }
+  };
+
+  document.getElementById('exportBackupBtn').addEventListener('click', async () => {
+    const btn = document.getElementById('exportBackupBtn');
+    btn.disabled = true;
+    btn.textContent = 'Exporting…';
+    try {
+      const res = await fetch('/api/reports/backup', { headers: { Authorization: `Bearer ${getToken()}` } });
+      if (!res.ok) throw new Error('Export failed');
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const match = disposition.match(/filename="(.+)"/);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = match ? match[1] : 'Expense_Data_Backup.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast('Backup downloaded', 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Export Backup (All Expense Data)';
+    }
+  });
+}
+main().catch((e) => toast(e.message, 'error'));
+</script>
+</body>
+</html>

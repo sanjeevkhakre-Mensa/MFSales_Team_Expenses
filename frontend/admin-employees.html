@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Employee Master — MYFITNESS - SALES TEAM Expense Management</title>
+<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+let designations = [], cities = [], employees = [], approverCandidates = [], activeRates = [], settings = {};
+
+// Level 1/2/3 Approver dropdowns should only ever offer people who actually hold a
+// reviewer-tier designation — not the full company roster, and not limited to whatever
+// page/search filter the main table happens to be showing.
+const APPROVER_DESIGNATIONS = ['ASE', 'ASM', 'RSM', 'NSM'];
+
+async function main() {
+  const content = renderLayout('Employee Master');
+  if (!content) return;
+
+  content.innerHTML = `
+    <div class="flex between mb-8">
+      <div class="field" style="min-width:260px"><input id="search" placeholder="Search by name or employee code" /></div>
+      <button class="primary" id="newBtn">+ New Employee</button>
+    </div>
+    <div class="card"><div class="table-wrap"><table>
+      <thead><tr><th>Code</th><th>Name</th><th>Designation</th><th>Base City</th><th>Level 1 Approver</th><th>Level 2 Approver</th><th>Level 3 Approver</th><th>Status</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div></div>
+    <div id="modalRoot"></div>
+  `;
+
+  const [designationsRes, citiesRes, approverRes] = await Promise.all([
+    api('/employees/designations'),
+    api('/cities'),
+    api(`/employees?designationCode=${APPROVER_DESIGNATIONS.join(',')}&pageSize=100`),
+  ]);
+  designations = designationsRes;
+  cities = citiesRes;
+  approverCandidates = approverRes.rows;
+  await loadPolicyCriteria();
+
+  async function load() {
+    const search = document.getElementById('search').value;
+    const data = await api(`/employees?${search ? `search=${encodeURIComponent(search)}` : ''}`);
+    employees = data.rows;
+    document.getElementById('rows').innerHTML = employees.map((e) => `
+      <tr>
+        <td>${e.employeeCode}</td><td>${e.name}</td><td>${e.designation.label}</td><td>${e.baseCity.name}</td>
+        <td>${e.sm ? e.sm.name : '—'}</td><td>${e.rsm ? e.rsm.name : '—'}</td><td>${e.nsm ? e.nsm.name : '—'}</td>
+        <td><span class="badge ${e.status === 'ACTIVE' ? 'green' : 'gray'}">${e.status}</span></td>
+        <td><button class="small" onclick="openModal('${e.id}')">Edit</button></td>
+      </tr>
+    `).join('');
+  }
+
+  document.getElementById('search').addEventListener('input', debounce(load, 300));
+  document.getElementById('newBtn').addEventListener('click', () => openModal(null));
+  window.__loadEmployees = load;
+  await load();
+}
+
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+// Powers the "Policy Criteria" panel in the employee modal — lets an Admin pick a
+// designation and immediately see what rate/rule actually applies, instead of having to
+// cross-reference Policy Master and System Settings separately.
+async function loadPolicyCriteria() {
+  try {
+    const versions = await api('/policies/versions');
+    const active = versions.find((v) => v.status === 'ACTIVE');
+    activeRates = active ? await api(`/policies/versions/${active.id}/rates`) : [];
+    settings = Object.fromEntries((await api('/settings')).map((s) => [s.key, s.value]));
+  } catch {
+    activeRates = [];
+    settings = {};
+  }
+}
+
+function renderPolicyCriteria(designationId) {
+  const rateFor = (tier, travelType, visitType) => activeRates.find((r) => r.designationId === designationId && r.tier === tier && r.travelType === travelType && r.visitType === visitType);
+  const cell = (r) => (r && r.configured && r.rate !== null ? `₹${Number(r.rate)}` : '<span class="badge red">CONFIG REQUIRED</span>');
+
+  return `
+    <div class="card" style="background:var(--surface-2)">
+      <div class="card-title" style="margin-bottom:8px">Policy Criteria for this Designation</div>
+      <table style="font-size:12.5px">
+        <thead><tr><th>Local — Tier 1</th><th>Local — Tier 2</th><th>Local — Tier 3</th><th>Outstation Day</th><th>Outstation Overnight</th></tr></thead>
+        <tbody><tr>
+          <td>${cell(rateFor('TIER_1', 'LOCAL', 'NA'))}</td>
+          <td>${cell(rateFor('TIER_2', 'LOCAL', 'NA'))}</td>
+          <td>${cell(rateFor('TIER_3', 'LOCAL', 'NA'))}</td>
+          <td>${cell(rateFor('TIER_1', 'OUTSTATION', 'DAY_VISIT'))}</td>
+          <td>${cell(rateFor('TIER_1', 'OUTSTATION', 'OVERNIGHT'))}</td>
+        </tr></tbody>
+      </table>
+      <p class="text-muted mt-8" style="font-size:12px;margin-bottom:0">
+        Applies to every employee at this designation, regardless of who they are. Minimum TC/day:
+        <strong>${settings.MIN_TC_PER_DAY ?? '—'}</strong> · Distance tolerance:
+        <strong>${settings.DISTANCE_TOLERANCE_PERCENT ?? '—'}%</strong> · Admin/Planning days per month:
+        <strong>${settings.ADMIN_PLANNING_DAYS ?? '—'}</strong> — these three are global, not designation-specific.
+        Missing a rate? Fix it in <a href="/admin-policy.html">Policy Master</a>.
+      </p>
+    </div>
+  `;
+}
+
+// Builds one approver dropdown's options: every ASE/ASM/RSM/NSM employee, plus — if the
+// employee being edited already has an approver assigned who (for whatever legacy reason)
+// isn't in that list — that current value too, so editing an employee never silently hides
+// or discards an already-saved assignment.
+function approverOptionsHtml(emp, currentId, currentPerson) {
+  const list = approverCandidates.slice();
+  if (currentId && !list.some((c) => c.id === currentId) && currentPerson) list.push(currentPerson);
+  const options = list
+    .map((c) => `<option value="${c.id}" ${currentId === c.id ? 'selected' : ''}>${c.name}${c.designation ? ` (${c.designation.code})` : ''}</option>`)
+    .join('');
+  return `<option value="">—</option>${options}`;
+}
+
+function openModal(id) {
+  const emp = id ? employees.find((e) => e.id === id) : null;
+  const root = document.getElementById('modalRoot');
+  root.innerHTML = `
+    <div class="modal-backdrop"><div class="modal" style="width:520px">
+      <h3>${emp ? 'Edit Employee' : 'New Employee'}</h3>
+      <div class="grid cols-2">
+        <div class="field"><label>Employee Code</label><input id="m_code" value="${emp ? emp.employeeCode : ''}" ${emp ? 'disabled' : ''} /></div>
+        <div class="field"><label>Name</label><input id="m_name" value="${emp ? emp.name : ''}" /></div>
+        <div class="field"><label>Phone (WhatsApp, E.164 e.g. +9198xxxxxxx)</label><input id="m_phone" value="${emp && emp.phone ? emp.phone : ''}" /></div>
+        <div class="field"><label>Designation</label><select id="m_designation">${designations.map((d) => `<option value="${d.id}" ${emp && emp.designationId === d.id ? 'selected' : ''}>${d.label}</option>`).join('')}</select></div>
+        <div class="field"><label>Base City</label><select id="m_city">${cities.map((c) => `<option value="${c.id}" ${emp && emp.baseCityId === c.id ? 'selected' : ''}>${c.name} (${c.tier})</option>`).join('')}</select></div>
+        <div class="field"><label>Level 1 Approver (ASM)</label><select id="m_sm">${approverOptionsHtml(emp, emp && emp.smId, emp && emp.sm)}</select></div>
+        <div class="field"><label>Level 2 Approver (RSM)</label><select id="m_rsm">${approverOptionsHtml(emp, emp && emp.rsmId, emp && emp.rsm)}</select></div>
+        <div class="field"><label>Level 3 Approver (NSM)</label><select id="m_nsm">${approverOptionsHtml(emp, emp && emp.nsmId, emp && emp.nsm)}</select></div>
+        <div class="field"><label>State</label><input id="m_state" value="${emp && emp.state ? emp.state : ''}" /></div>
+        <div class="field"><label>Territory</label><input id="m_territory" value="${emp && emp.territory ? emp.territory : ''}" /></div>
+        ${emp ? `<div class="field"><label>Status</label><select id="m_status">${['ACTIVE','INACTIVE','RESIGNED','ON_LEAVE'].map((s) => `<option ${emp.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>` : ''}
+      </div>
+      <div id="policyCriteriaBox" class="mt-16"></div>
+      <div class="modal-actions">
+        <button id="m_cancel">Cancel</button>
+        <button class="primary" id="m_save">Save</button>
+      </div>
+    </div></div>
+  `;
+
+  const designationSelect = document.getElementById('m_designation');
+  const criteriaBox = document.getElementById('policyCriteriaBox');
+  const refreshCriteria = () => (criteriaBox.innerHTML = renderPolicyCriteria(designationSelect.value));
+  designationSelect.addEventListener('change', refreshCriteria);
+  refreshCriteria();
+
+  document.getElementById('m_cancel').addEventListener('click', () => (root.innerHTML = ''));
+  document.getElementById('m_save').addEventListener('click', async () => {
+    const body = {
+      name: document.getElementById('m_name').value,
+      phone: document.getElementById('m_phone').value || null,
+      designationId: document.getElementById('m_designation').value,
+      baseCityId: document.getElementById('m_city').value,
+      smId: document.getElementById('m_sm').value || null,
+      rsmId: document.getElementById('m_rsm').value || null,
+      nsmId: document.getElementById('m_nsm').value || null,
+      state: document.getElementById('m_state').value,
+      territory: document.getElementById('m_territory').value,
+    };
+    try {
+      if (emp) {
+        body.status = document.getElementById('m_status').value;
+        await api(`/employees/${emp.id}`, { method: 'PUT', body });
+      } else {
+        body.employeeCode = document.getElementById('m_code').value;
+        if (!body.employeeCode) return toast('Employee code is required', 'error');
+        await api('/employees', { method: 'POST', body });
+      }
+      root.innerHTML = '';
+      toast('Employee saved', 'success');
+      await window.__loadEmployees();
+    } catch (err) { toast(err.message, 'error'); }
+  });
+}
+main().catch((e) => toast(e.message, 'error'));
+</script>
+</body>
+</html>

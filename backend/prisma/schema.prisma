@@ -1,0 +1,717 @@
+// ============================================================================
+// MYFITNESS - SALES TEAM EXPENSE MANAGEMENT SYSTEM — DATABASE SCHEMA
+// Single source of truth. Production target: PostgreSQL.
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------------------------------
+// ENUMS
+// ----------------------------------------------------------------------------
+
+enum RoleName {
+  SALES_USER
+  SM
+  RSM
+  NSM
+  FINAL_APPROVER
+  CENTRAL_TEAM
+  HRBP_PAYROLL
+  MANAGEMENT
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  LOCKED
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  INACTIVE
+  RESIGNED
+  ON_LEAVE
+}
+
+enum CityStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum CityTier {
+  TIER_1
+  TIER_2
+  TIER_3
+  UNMAPPED
+}
+
+enum TravelType {
+  LOCAL
+  OUTSTATION
+  NONE
+}
+
+enum DayType {
+  WORK_DAY
+  WEEKLY_OFF
+  LEAVE
+  ADMIN_DAY
+  HOLIDAY
+}
+
+enum VisitType {
+  DAY_VISIT
+  OVERNIGHT
+  NA
+}
+
+enum BookingSource {
+  TRAVEL_DESK
+  SELF_BOOKED
+  NA
+}
+
+enum PolicyStatus {
+  DRAFT
+  ACTIVE
+  SUPERSEDED
+  CONFIGURATION_REQUIRED
+}
+
+enum CycleStatus {
+  OPEN
+  SUBMISSION_CLOSED
+  SM_REVIEW
+  RSM_REVIEW
+  FINAL_APPROVAL
+  CENTRAL_VALIDATION
+  FINALIZED
+  DISBURSEMENT
+  CLOSED
+}
+
+enum ClaimStatus {
+  DRAFT
+  SUBMITTED
+  SYSTEM_VALIDATION
+  SM_REVIEW
+  RSM_REVIEW
+  NSM_REVIEW
+  FINAL_APPROVAL
+  CENTRAL_VALIDATION
+  CORRECTION_REQUIRED
+  REJECTED
+  FINALIZED
+  READY_FOR_DISBURSEMENT
+  PAID
+  CANCELLED
+}
+
+enum WorkflowStage {
+  SYSTEM
+  SM
+  RSM
+  NSM
+  FINAL_APPROVAL
+  CENTRAL
+  HRBP
+}
+
+enum WorkflowActionType {
+  APPROVE
+  DEDUCT
+  SEND_BACK
+  REJECT
+  FINALIZE
+  MARK_PAID
+  REOPEN
+}
+
+enum ValidationSeverity {
+  GREEN
+  YELLOW
+  ORANGE
+  RED
+}
+
+enum ExceptionCategory {
+  EMPLOYEE
+  POLICY
+  DISTANCE
+  DUPLICATE
+  DOCUMENT
+  TC
+  JOURNEY_PLAN
+  FINANCIAL
+  TRAVEL_DESK
+  MANUAL_OVERRIDE
+}
+
+enum ExceptionSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum ExceptionStatus {
+  OPEN
+  REVIEWED
+  RESOLVED
+  OVERRIDDEN
+}
+
+enum DistanceStatus {
+  PASS
+  WARNING
+  DEDUCTION_REVIEW
+  CRITICAL
+  NOT_VERIFIED
+}
+
+enum DocumentCategory {
+  BILL
+  RECEIPT
+  TRAVEL_PROOF
+  NSM_APPROVAL
+  OTHER
+}
+
+enum NotificationType {
+  CLAIM_SUBMITTED
+  CLAIM_ASSIGNED
+  CLAIM_RETURNED
+  DEDUCTION_MADE
+  CLAIM_APPROVED
+  CLAIM_REJECTED
+  CENTRAL_REVIEW
+  FINALIZED
+  MONTH_CLOSING
+  FILE_GENERATED
+  OVERDUE
+}
+
+// ----------------------------------------------------------------------------
+// IDENTITY, ROLES, PERMISSIONS
+// ----------------------------------------------------------------------------
+
+model User {
+  id            String     @id @default(uuid())
+  email         String     @unique
+  passwordHash  String
+  status        UserStatus @default(ACTIVE)
+  employeeId    String?    @unique
+  employee      Employee?  @relation(fields: [employeeId], references: [id])
+  roles         UserRole[]
+  lastLoginAt   DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  createdBy     String?
+  updatedBy     String?
+
+  auditLogs         AuditLog[]        @relation("AuditActor")
+  workflowActions   WorkflowAction[]  @relation("WorkflowActor")
+  deductions        Deduction[]      @relation("DeductionActor")
+  notifications     Notification[]
+  documentsUploaded Document[]       @relation("DocumentUploader")
+}
+
+model UserRole {
+  id     String   @id @default(uuid())
+  userId String
+  user   User     @relation(fields: [userId], references: [id])
+  role   RoleName
+
+  @@unique([userId, role])
+}
+
+model RolePermission {
+  id        String   @id @default(uuid())
+  role      RoleName
+  module    String
+  action    String
+  allowed   Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+
+  @@unique([role, module, action])
+}
+
+// ----------------------------------------------------------------------------
+// EMPLOYEE / DESIGNATION MASTER
+// ----------------------------------------------------------------------------
+
+model Designation {
+  id               String  @id @default(uuid())
+  code             String  @unique // SR, SO, SR_SO, ASE, BDE, ASM
+  normalizedCode   String
+  label            String
+  level            Int     @default(0)
+  status           String  @default("ACTIVE")
+
+  employees     Employee[]
+  policyRates   PolicyRate[]
+}
+
+model Employee {
+  id                String         @id @default(uuid())
+  employeeCode      String         @unique // e.g. MB1928
+  name              String
+  phone             String?        // E.164 format, used for WhatsApp notification delivery
+  designationId     String
+  designation       Designation   @relation(fields: [designationId], references: [id])
+  smId              String?
+  sm                Employee?      @relation("SmToReports", fields: [smId], references: [id])
+  smReports         Employee[]     @relation("SmToReports")
+  rsmId             String?
+  rsm               Employee?      @relation("RsmToReports", fields: [rsmId], references: [id])
+  rsmReports        Employee[]     @relation("RsmToReports")
+  nsmId             String?
+  nsm               Employee?      @relation("NsmToReports", fields: [nsmId], references: [id])
+  nsmReports        Employee[]     @relation("NsmToReports")
+  baseCityId        String
+  baseCity          City           @relation(fields: [baseCityId], references: [id])
+  state             String?
+  territory         String?
+  joiningDate       DateTime?
+  status            EmployeeStatus @default(ACTIVE)
+  effectiveFrom     DateTime       @default(now())
+  effectiveTo       DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  createdBy         String?
+  updatedBy         String?
+
+  user              User?
+  claims            ExpenseClaim[]
+  journeyPlans      JourneyPlan[]
+
+  @@index([smId])
+  @@index([rsmId])
+  @@index([nsmId])
+  @@index([baseCityId])
+}
+
+// ----------------------------------------------------------------------------
+// CITY MASTER
+// ----------------------------------------------------------------------------
+
+model City {
+  id             String     @id @default(uuid())
+  name           String
+  normalizedName String     @unique
+  state          String?
+  region         String?
+  tier           CityTier   @default(UNMAPPED)
+  latitude       Float?
+  longitude      Float?
+  effectiveFrom  DateTime   @default(now())
+  effectiveTo    DateTime?
+  status         CityStatus @default(ACTIVE)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  employeesBase       Employee[]
+  itemsFrom           ExpenseItem[] @relation("FromCity")
+  itemsTo             ExpenseItem[] @relation("ToCity")
+  distanceCacheFrom   DistanceCache[] @relation("DistFromCity")
+  distanceCacheTo     DistanceCache[] @relation("DistToCity")
+  journeyPlanCities   JourneyPlan[]
+
+  @@index([tier])
+}
+
+// ----------------------------------------------------------------------------
+// POLICY MASTER
+// ----------------------------------------------------------------------------
+
+model PolicyVersion {
+  id            String       @id @default(uuid())
+  versionLabel  String       @unique // e.g. POLICY-2026-V1
+  effectiveFrom DateTime
+  effectiveTo   DateTime?
+  status        PolicyStatus @default(DRAFT)
+  createdBy     String?
+  approvedBy    String?
+  createdAt     DateTime     @default(now())
+
+  rates  PolicyRate[]
+  claims ExpenseClaim[]
+}
+
+model PolicyRate {
+  id              String        @id @default(uuid())
+  policyVersionId String
+  policyVersion   PolicyVersion @relation(fields: [policyVersionId], references: [id])
+  designationId   String
+  designation     Designation   @relation(fields: [designationId], references: [id])
+  tier            CityTier
+  travelType      TravelType    // LOCAL or OUTSTATION
+  visitType       VisitType     @default(NA) // DAY_VISIT / OVERNIGHT for outstation, NA for local
+  rate            Decimal?      @db.Decimal(10, 2) // null => POLICY CONFIGURATION REQUIRED
+  configured      Boolean       @default(true)
+  status          String        @default("ACTIVE")
+
+  @@unique([policyVersionId, designationId, tier, travelType, visitType])
+}
+
+// ----------------------------------------------------------------------------
+// EXPENSE CYCLE
+// ----------------------------------------------------------------------------
+
+model ExpenseCycle {
+  id                  String      @id @default(uuid())
+  label               String      @unique // "August 2026"
+  year                Int
+  month               Int
+  status              CycleStatus @default(OPEN)
+  submissionDeadline  DateTime?
+  smReviewDeadline    DateTime?
+  complianceDeadline  DateTime?
+  payrollDeadline     DateTime?
+  openedBy            String?
+  openedAt            DateTime?
+  closedBy            String?
+  closedAt            DateTime?
+  reopenReason        String?
+  createdAt           DateTime    @default(now())
+
+  claims       ExpenseClaim[]
+  journeyPlans JourneyPlan[]
+  files        GeneratedFile[]
+
+  @@index([year, month])
+}
+
+// ----------------------------------------------------------------------------
+// EXPENSE CLAIM (header) + EXPENSE ITEM (daily line)
+// ----------------------------------------------------------------------------
+
+model ExpenseClaim {
+  id                     String       @id @default(uuid())
+  claimNumber            String       @unique // EXP-2026-08-000001
+  employeeId             String
+  employee               Employee     @relation(fields: [employeeId], references: [id])
+  cycleId                String
+  cycle                  ExpenseCycle @relation(fields: [cycleId], references: [id])
+  policyVersionId        String?
+  policyVersion          PolicyVersion? @relation(fields: [policyVersionId], references: [id])
+
+  status                 ClaimStatus  @default(DRAFT)
+  currentStage           WorkflowStage @default(SYSTEM)
+  reviewChain            String[]     @default([]) // snapshotted at submission — ordered checker stage keys for this claim's maker designation
+
+  originalClaimAmount    Decimal      @default(0) @db.Decimal(12, 2)
+  systemEligibleAmount   Decimal      @default(0) @db.Decimal(12, 2)
+  smApprovedAmount       Decimal?     @db.Decimal(12, 2)
+  rsmApprovedAmount      Decimal?     @db.Decimal(12, 2)
+  nsmApprovedAmount      Decimal?     @db.Decimal(12, 2)
+  finalApprovedAmount    Decimal?     @db.Decimal(12, 2)
+  centralApprovedAmount  Decimal?     @db.Decimal(12, 2)
+  totalDeduction         Decimal      @default(0) @db.Decimal(12, 2)
+  finalPayable           Decimal?     @db.Decimal(12, 2)
+
+  riskScore              Int          @default(0)
+  isLateSubmission       Boolean      @default(false)
+  submissionDueDate      DateTime?
+  submittedAt            DateTime?
+  daysLate                Int         @default(0)
+
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+  createdBy              String?
+  updatedBy              String?
+
+  items            ExpenseItem[]
+  documents        Document[]
+  validations      ValidationResult[]
+  exceptions       Exception[]
+  deductions       Deduction[]
+  workflowActions  WorkflowAction[]
+  notifications    Notification[]
+
+  @@index([employeeId])
+  @@index([cycleId])
+  @@index([status])
+}
+
+model ExpenseItem {
+  id               String        @id @default(uuid())
+  claimId          String
+  claim            ExpenseClaim  @relation(fields: [claimId], references: [id])
+  date             DateTime
+  dayType          DayType       @default(WORK_DAY)
+  travelType       TravelType    @default(NONE)
+  fromCityId       String?
+  fromCity         City?         @relation("FromCity", fields: [fromCityId], references: [id])
+  toCityId         String?
+  toCity           City?         @relation("ToCity", fields: [toCityId], references: [id])
+  cityTierSnapshot CityTier?
+  modeOfTransport  String?
+  tc               Int?
+  claimedKm        Decimal?      @db.Decimal(8, 2)
+  systemKm         Decimal?      @db.Decimal(8, 2)
+  varianceKm       Decimal?      @db.Decimal(8, 2)
+  variancePct      Decimal?      @db.Decimal(6, 2)
+  distanceStatus   DistanceStatus?
+  perDiemEligible  Boolean       @default(false)
+  claimedAllowance Decimal       @default(0) @db.Decimal(10, 2) // employee-entered, immutable once submitted
+  systemAllowance  Decimal?      @db.Decimal(10, 2)             // policy-engine computed eligible amount
+  actualsAmount    Decimal       @default(0) @db.Decimal(10, 2)
+  totalDailyClaim  Decimal       @default(0) @db.Decimal(10, 2) // claimedAllowance + actualsAmount, immutable once submitted
+  businessPurpose  String?
+  visitType        VisitType     @default(NA)
+  bookingSource    BookingSource @default(NA)
+  nsmApprovalRef   String?
+  remarks          String?
+
+  documents Document[]
+  exceptions Exception[]
+  validations ValidationResult[]
+  deductions  Deduction[]
+
+  @@index([claimId])
+  @@index([date])
+  @@index([fromCityId])
+  @@index([toCityId])
+}
+
+// ----------------------------------------------------------------------------
+// DOCUMENTS
+// ----------------------------------------------------------------------------
+
+model Document {
+  id             String           @id @default(uuid())
+  claimId        String
+  claim          ExpenseClaim     @relation(fields: [claimId], references: [id])
+  itemId         String?
+  item           ExpenseItem?     @relation(fields: [itemId], references: [id])
+  fileName       String
+  storedFileName String
+  filePath       String
+  fileType       String
+  sizeBytes      Int
+  category       DocumentCategory @default(OTHER)
+  fileHash       String
+  uploadedById   String
+  uploadedBy     User             @relation("DocumentUploader", fields: [uploadedById], references: [id])
+  uploadedAt     DateTime         @default(now())
+  status         String           @default("ACTIVE")
+
+  @@index([claimId])
+  @@index([fileHash])
+}
+
+// ----------------------------------------------------------------------------
+// VALIDATION / EXCEPTIONS
+// ----------------------------------------------------------------------------
+
+model ValidationResult {
+  id             String             @id @default(uuid())
+  claimId        String
+  claim          ExpenseClaim       @relation(fields: [claimId], references: [id])
+  itemId         String?
+  item           ExpenseItem?       @relation(fields: [itemId], references: [id])
+  ruleId         String
+  category       String
+  severity       ValidationSeverity
+  message        String
+  passed         Boolean
+  overridden     Boolean            @default(false)
+  overriddenBy   String?
+  overrideReason String?
+  createdAt      DateTime           @default(now())
+
+  @@index([claimId])
+}
+
+model Exception {
+  id                 String            @id @default(uuid())
+  claimId            String
+  claim              ExpenseClaim      @relation(fields: [claimId], references: [id])
+  itemId             String?
+  item               ExpenseItem?      @relation(fields: [itemId], references: [id])
+  category           ExceptionCategory
+  severity           ExceptionSeverity
+  description        String
+  status             ExceptionStatus   @default(OPEN)
+  assignedRole       RoleName?
+  resolvedBy         String?
+  resolvedAt         DateTime?
+  resolutionRemarks  String?
+  createdAt          DateTime          @default(now())
+
+  @@index([claimId])
+  @@index([status])
+  @@index([severity])
+}
+
+// ----------------------------------------------------------------------------
+// DEDUCTIONS (immutable ledger)
+// ----------------------------------------------------------------------------
+
+model Deduction {
+  id               String        @id @default(uuid())
+  claimId          String
+  claim            ExpenseClaim  @relation(fields: [claimId], references: [id])
+  itemId           String?
+  item             ExpenseItem?  @relation(fields: [itemId], references: [id])
+  stage            WorkflowStage
+  userId           String?
+  user             User?         @relation("DeductionActor", fields: [userId], references: [id])
+  role             RoleName?
+  ruleId           String?
+  category         String
+  originalAmount   Decimal       @db.Decimal(12, 2)
+  deductionAmount  Decimal       @db.Decimal(12, 2)
+  balanceAfter     Decimal       @db.Decimal(12, 2)
+  reason           String
+  remarks          String?
+  createdAt        DateTime      @default(now())
+
+  @@index([claimId])
+}
+
+// ----------------------------------------------------------------------------
+// WORKFLOW ACTIONS / APPROVALS
+// ----------------------------------------------------------------------------
+
+model WorkflowAction {
+  id           String             @id @default(uuid())
+  claimId      String
+  claim        ExpenseClaim       @relation(fields: [claimId], references: [id])
+  stage        WorkflowStage
+  action       WorkflowActionType
+  userId       String
+  user         User               @relation("WorkflowActor", fields: [userId], references: [id])
+  role         RoleName
+  fromStatus   ClaimStatus
+  toStatus     ClaimStatus
+  reason       String?
+  remarks      String?
+  createdAt    DateTime           @default(now())
+
+  @@index([claimId])
+}
+
+// ----------------------------------------------------------------------------
+// AUDIT LOG (immutable, system-wide)
+// ----------------------------------------------------------------------------
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  entityType String
+  entityId   String
+  action     String
+  userId     String?
+  user       User?    @relation("AuditActor", fields: [userId], references: [id])
+  role       RoleName?
+  oldValue   String?
+  newValue   String?
+  reason     String?
+  remarks    String?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+// ----------------------------------------------------------------------------
+// DISTANCE ENGINE
+// ----------------------------------------------------------------------------
+
+model DistanceCache {
+  id           String   @id @default(uuid())
+  fromCityId   String
+  fromCity     City     @relation("DistFromCity", fields: [fromCityId], references: [id])
+  toCityId     String
+  toCity       City     @relation("DistToCity", fields: [toCityId], references: [id])
+  distanceKm   Decimal  @db.Decimal(8, 2)
+  provider     String
+  fromLat      Float?
+  fromLng      Float?
+  toLat        Float?
+  toLng        Float?
+  status       String   @default("VERIFIED")
+  calculatedAt DateTime @default(now())
+
+  @@unique([fromCityId, toCityId])
+}
+
+// ----------------------------------------------------------------------------
+// JOURNEY PLAN
+// ----------------------------------------------------------------------------
+
+model JourneyPlan {
+  id              String       @id @default(uuid())
+  employeeId      String
+  employee        Employee     @relation(fields: [employeeId], references: [id])
+  cycleId         String
+  cycle           ExpenseCycle @relation(fields: [cycleId], references: [id])
+  plannedDate     DateTime
+  plannedCityId   String
+  plannedCity     City         @relation(fields: [plannedCityId], references: [id])
+  businessPurpose String?
+  status          String       @default("PLANNED")
+  createdBy       String?
+  createdAt       DateTime     @default(now())
+
+  @@index([employeeId, cycleId])
+}
+
+// ----------------------------------------------------------------------------
+// SYSTEM SETTINGS
+// ----------------------------------------------------------------------------
+
+model SystemSetting {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  value       String
+  description String?
+  updatedBy   String?
+  updatedAt   DateTime @updatedAt
+}
+
+// ----------------------------------------------------------------------------
+// GENERATED FILES
+// ----------------------------------------------------------------------------
+
+model GeneratedFile {
+  id            String        @id @default(uuid())
+  fileName      String
+  fileType      String
+  generatedBy   String?
+  generatedAt   DateTime      @default(now())
+  cycleId       String?
+  cycle         ExpenseCycle? @relation(fields: [cycleId], references: [id])
+  version       Int           @default(1)
+  status        String        @default("ACTIVE")
+  storagePath   String
+}
+
+// ----------------------------------------------------------------------------
+// NOTIFICATIONS
+// ----------------------------------------------------------------------------
+
+model Notification {
+  id         String           @id @default(uuid())
+  userId     String
+  user       User             @relation(fields: [userId], references: [id])
+  type       NotificationType
+  title      String
+  message    String
+  claimId    String?
+  claim      ExpenseClaim?    @relation(fields: [claimId], references: [id])
+  isRead     Boolean          @default(false)
+  createdAt  DateTime         @default(now())
+
+  @@index([userId, isRead])
+}

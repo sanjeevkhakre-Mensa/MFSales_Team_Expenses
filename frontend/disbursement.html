@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Final Disbursement — MYFITNESS - SALES TEAM Expense Management</title>
+<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+async function main() {
+  const content = renderLayout('Final Disbursement');
+  if (!content) return;
+
+  content.innerHTML = `
+    <div class="filters-bar">
+      <div class="field"><label>Expense Cycle</label><select id="cycleId"></select></div>
+      <button class="primary" id="genBtn">Generate Disbursement File</button>
+    </div>
+    <div class="card">
+      <div class="card-title">Generated Files</div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>File Name</th><th>Cycle</th><th>Version</th><th>Generated</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Ready for Disbursement — Mark as Paid</div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Claim ID</th><th>Employee</th><th>Final Payable</th><th></th></tr></thead>
+        <tbody id="payRows"></tbody>
+      </table></div>
+    </div>
+  `;
+
+  const cycles = await api('/cycles');
+  const cycleSelect = document.getElementById('cycleId');
+  cycles.forEach((c) => cycleSelect.insertAdjacentHTML('beforeend', `<option value="${c.id}">${fmtCycleShort(c.label)}</option>`));
+
+  async function loadFiles() {
+    const files = await api('/disbursement');
+    document.getElementById('rows').innerHTML = files.map((f) => `
+      <tr><td>${f.fileName}</td><td>${f.cycle ? fmtCycleShort(f.cycle.label) : ''}</td><td>v${f.version}</td><td>${fmtDateTime(f.generatedAt)}</td>
+      <td><button class="small" onclick="downloadFile('${f.id}','${f.fileName}')">Download</button></td></tr>
+    `).join('');
+  }
+
+  async function loadReadyToPay() {
+    const cycleId = cycleSelect.value;
+    const data = await api(`/claims?status=READY_FOR_DISBURSEMENT${cycleId ? `&cycleId=${cycleId}` : ''}`);
+    document.getElementById('payRows').innerHTML = data.rows.map((c) => `
+      <tr><td>${c.claimNumber}</td><td>${c.employee.name}</td><td>${fmtMoney(c.finalPayable)}</td>
+      <td><button class="small primary" onclick="markPaid('${c.id}')">Mark Paid</button></td></tr>
+    `).join('') || '<tr><td colspan="4" class="text-muted">Nothing ready for disbursement.</td></tr>';
+  }
+
+  document.getElementById('genBtn').addEventListener('click', async () => {
+    try {
+      await api(`/disbursement/generate/${cycleSelect.value}`, { method: 'POST' });
+      toast('Disbursement file generated', 'success');
+      await loadFiles();
+      await loadReadyToPay();
+    } catch (err) { toast(err.message, 'error'); }
+  });
+
+  window.downloadFile = async (id, fileName) => {
+    const res = await fetch(`/api/disbursement/${id}/download`, { headers: { Authorization: `Bearer ${getToken()}` } });
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = fileName; document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  window.markPaid = async (claimId) => {
+    if (!confirm('Mark this claim as paid?')) return;
+    try {
+      await api(`/disbursement/claims/${claimId}/mark-paid`, { method: 'POST' });
+      toast('Marked as paid', 'success');
+      await loadReadyToPay();
+    } catch (err) { toast(err.message, 'error'); }
+  };
+
+  await loadFiles();
+  await loadReadyToPay();
+}
+main().catch((e) => toast(e.message, 'error'));
+</script>
+</body>
+</html>

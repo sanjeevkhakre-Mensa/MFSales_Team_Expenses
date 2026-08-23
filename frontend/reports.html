@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Reports — MYFITNESS - SALES TEAM Expense Management</title>
+<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+// Every named report in spec §67 maps onto one of a handful of backend endpoints — most
+// of them are the same claim+employee+item dataset sliced by a different `groupBy`
+// dimension, rather than 18 separately-maintained queries. `category` groups them the way
+// someone hunting for a report actually thinks ("by person", "compliance issue"), not
+// alphabetically — 18 flat options in one dropdown is hard to scan.
+const REPORTS = [
+  { key: 'monthly', label: 'Monthly Expense Report', endpoint: 'claims', groupBy: 'cycle', category: 'By Time' },
+  { key: 'employee', label: 'Employee Expense Report', endpoint: 'claims', groupBy: 'employee', category: 'By Person & Role' },
+  { key: 'asm', label: 'ASM Expense Report', endpoint: 'claims', groupBy: 'asm', category: 'By Person & Role' },
+  { key: 'rsm', label: 'RSM Expense Report', endpoint: 'claims', groupBy: 'rsm', category: 'By Person & Role' },
+  { key: 'nsm', label: 'NSM Expense Report', endpoint: 'claims', groupBy: 'nsm', category: 'By Person & Role' },
+  { key: 'designation', label: 'Designation Report', endpoint: 'claims', groupBy: 'designation', category: 'By Person & Role' },
+  { key: 'city', label: 'City Report', endpoint: 'claims', groupBy: 'city', category: 'By Location & Travel' },
+  { key: 'tier', label: 'Tier Report', endpoint: 'claims', groupBy: 'tier', category: 'By Location & Travel' },
+  { key: 'local', label: 'Local Expense Report', endpoint: 'claims', category: 'By Location & Travel' },
+  { key: 'outstation', label: 'Outstation Expense Report', endpoint: 'claims', category: 'By Location & Travel' },
+  { key: 'tada', label: 'TADA Report', endpoint: 'claims', category: 'By Location & Travel' },
+  { key: 'deductions', label: 'Deduction Report', endpoint: 'deductions', category: 'Compliance & Exceptions' },
+  { key: 'exceptions', label: 'Exception Report', endpoint: 'exceptions', category: 'Compliance & Exceptions' },
+  { key: 'pending', label: 'Pending Report', endpoint: 'pending', category: 'Compliance & Exceptions' },
+  { key: 'late-submissions', label: 'Late Submission Report', endpoint: 'late-submissions', category: 'Compliance & Exceptions' },
+  { key: 'distance-exceptions', label: 'Distance Exception Report', endpoint: 'distance-exceptions', category: 'Compliance & Exceptions' },
+  { key: 'duplicates', label: 'Duplicate Claim Report', endpoint: 'duplicates', category: 'Compliance & Exceptions' },
+  { key: 'audit-log', label: 'Audit Report', endpoint: 'audit-log', category: 'Compliance & Exceptions' },
+  { key: 'disbursement', label: 'Final Disbursement Report', link: '/disbursement.html', category: 'Disbursement' },
+];
+const REPORT_CATEGORIES = ['By Time', 'By Person & Role', 'By Location & Travel', 'Compliance & Exceptions', 'Disbursement'];
+
+// Dynamic report columns arrive as raw API field names (camelCase/snake_case) — a
+// business-facing report table showing "originalClaimAmount" verbatim looks unfinished.
+// This works for all 18 reports' differing shapes without a per-report label map.
+function humanizeHeader(key) {
+  return key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+const MONEY_HINT = /amount|claimed|eligible|payable|deduction|balance/i;
+const DATE_HINT = /At$|Date$/;
+function classifyColumn(header, values) {
+  const nonNull = values.filter((v) => v !== null && v !== undefined && v !== '');
+  if (!nonNull.length) return 'text';
+  if (DATE_HINT.test(header) && nonNull.every((v) => !isNaN(Date.parse(v)))) return 'date';
+  if (nonNull.every((v) => typeof v === 'number' || (!isNaN(v) && v !== ''))) return MONEY_HINT.test(header) ? 'money' : 'number';
+  return 'text';
+}
+function formatCell(value, type) {
+  if (value === null || value === undefined || value === '') return '<span class="text-faint">—</span>';
+  if (type === 'money') return fmtMoney(value);
+  if (type === 'date') return fmtDateTime(value);
+  if (type === 'number') return Number(value).toLocaleString('en-IN');
+  return String(value);
+}
+
+async function main() {
+  const content = renderLayout('Reports');
+  if (!content) return;
+
+  content.innerHTML = `
+    <div class="filters-bar">
+      <div class="field"><label>Report</label>
+        <select id="reportType">${REPORT_CATEGORIES.map((cat) => `
+          <optgroup label="${cat}">${REPORTS.filter((r) => r.category === cat).map((r) => `<option value="${r.key}">${r.label}</option>`).join('')}</optgroup>
+        `).join('')}</select>
+      </div>
+      <div class="field"><label>Expense Cycle</label><select id="cycleId"><option value="">All</option></select></div>
+      <button class="primary" id="runBtn">Run Report</button>
+      <button id="exportBtn">Export to Excel</button>
+    </div>
+    <div class="card">
+      <div class="flex between mb-8">
+        <div class="card-title" style="margin-bottom:0" id="reportResultLabel">No report run yet</div>
+      </div>
+      <div class="table-wrap" id="reportTable">
+        <div class="empty-state">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="margin:0 auto 10px;color:var(--text-faint)"><path d="M4 20V10M11 20V4M18 20v-7"/></svg>
+          <h3>Choose a report and click Run</h3>
+          <p>Reports are grouped above by what you're usually looking for — time, person, location, or a compliance issue.</p>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const cycles = await api('/cycles');
+  const cycleSelect = document.getElementById('cycleId');
+  cycles.forEach((c) => cycleSelect.insertAdjacentHTML('beforeend', `<option value="${c.id}">${fmtCycleShort(c.label)}</option>`));
+
+  function currentReport() {
+    return REPORTS.find((r) => r.key === document.getElementById('reportType').value);
+  }
+
+  function buildQuery(extra = {}) {
+    const params = new URLSearchParams(extra);
+    const cycleId = document.getElementById('cycleId').value;
+    if (cycleId) params.set('cycleId', cycleId);
+    const report = currentReport();
+    if (report.groupBy) params.set('groupBy', report.groupBy);
+    const qs = params.toString();
+    return qs ? `?${qs}` : '';
+  }
+
+  document.getElementById('reportType').addEventListener('change', () => {
+    const report = currentReport();
+    const el = document.getElementById('reportTable');
+    document.getElementById('reportResultLabel').textContent = 'No report run yet';
+    if (report.link) {
+      el.innerHTML = `<div class="empty-state">Final disbursement is generated and downloaded from its own module. <a href="${report.link}"><button class="primary mt-8">Open Final Disbursement</button></a></div>`;
+    } else {
+      el.innerHTML = '<div class="empty-state"><h3>Click Run to load this report</h3></div>';
+    }
+  });
+
+  document.getElementById('runBtn').addEventListener('click', async () => {
+    const report = currentReport();
+    if (report.link) { window.location.href = report.link; return; }
+    const runBtn = document.getElementById('runBtn');
+    runBtn.disabled = true;
+    runBtn.textContent = 'Running…';
+    const el = document.getElementById('reportTable');
+    try {
+      const rows = await api(`/reports/${report.endpoint}${buildQuery()}`);
+      if (!rows.length) {
+        document.getElementById('reportResultLabel').textContent = report.label;
+        el.className = 'table-wrap';
+        el.innerHTML = '<div class="empty-state"><h3>No data for this report</h3><p>Try a different cycle, or check back once claims exist for this slice.</p></div>';
+        return;
+      }
+      const headers = Object.keys(rows[0]);
+      const columnTypes = headers.map((h) => classifyColumn(h, rows.map((r) => r[h])));
+      document.getElementById('reportResultLabel').textContent = `${report.label} — ${rows.length.toLocaleString('en-IN')} row${rows.length === 1 ? '' : 's'}`;
+      el.className = `table-wrap ${rows.length > 12 ? 'scrollable' : ''}`;
+      el.innerHTML = `<table><thead><tr>${headers.map((h, i) => `<th class="${columnTypes[i] === 'text' ? '' : 'num'}">${humanizeHeader(h)}</th>`).join('')}</tr></thead>
+        <tbody>${rows.map((r) => `<tr>${headers.map((h, i) => `<td class="${columnTypes[i] === 'text' ? '' : 'num'}">${formatCell(r[h], columnTypes[i])}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      runBtn.disabled = false;
+      runBtn.textContent = 'Run Report';
+    }
+  });
+
+  document.getElementById('exportBtn').addEventListener('click', async () => {
+    const report = currentReport();
+    if (report.link) return toast('Use the Final Disbursement module to download this file', 'error');
+    try {
+      const res = await fetch(`/api/reports/${report.endpoint}${buildQuery({ format: 'xlsx' })}`, { headers: { Authorization: `Bearer ${getToken()}` } });
+      if (!res.ok) throw new Error('Export failed');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${report.key}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+}
+main().catch((e) => toast(e.message, 'error'));
+</script>
+</body>
+</html>

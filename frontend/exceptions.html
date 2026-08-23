@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Exception Center — MYFITNESS - SALES TEAM Expense Management</title>
+<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+async function main() {
+  const content = renderLayout('Exception Center');
+  if (!content) return;
+
+  content.innerHTML = `
+    <div class="filters-bar">
+      <div class="field"><label>Category</label>
+        <select id="category"><option value="">All</option>
+          ${['EMPLOYEE','POLICY','DISTANCE','DUPLICATE','DOCUMENT','TC','JOURNEY_PLAN','FINANCIAL','TRAVEL_DESK','MANUAL_OVERRIDE'].map(c=>`<option value="${c}">${c}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field"><label>Severity</label>
+        <select id="severity"><option value="">All</option>${['LOW','MEDIUM','HIGH','CRITICAL'].map(s=>`<option>${s}</option>`).join('')}</select>
+      </div>
+      <button id="filterBtn">Apply</button>
+    </div>
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Claim</th><th>Employee</th><th>Category</th><th>Severity</th><th>Status</th><th>Description</th><th></th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div id="emptyState" style="display:none" class="empty-state"><h3>No open exceptions</h3></div>
+    </div>
+  `;
+
+  async function load() {
+    const category = document.getElementById('category').value;
+    const severity = document.getElementById('severity').value;
+    const params = new URLSearchParams();
+    if (category) params.set('category', category);
+    if (severity) params.set('severity', severity);
+    const data = await api(`/exceptions?${params}`);
+    document.getElementById('emptyState').style.display = data.rows.length ? 'none' : 'block';
+    document.getElementById('rows').innerHTML = data.rows.map((e) => `
+      <tr>
+        <td><a href="/claim-detail.html?id=${e.claimId}">${e.claim.claimNumber}</a></td>
+        <td>${e.claim.employee.name}</td>
+        <td>${e.category}</td>
+        <td><span class="badge ${e.severity === 'CRITICAL' ? 'red' : e.severity === 'HIGH' ? 'orange' : 'yellow'}">${e.severity}</span></td>
+        <td>${e.status}</td>
+        <td>${e.description}</td>
+        <td><button class="small" onclick="resolveException('${e.id}')">Resolve</button></td>
+      </tr>
+    `).join('');
+    window.__load = load;
+  }
+
+  document.getElementById('filterBtn').addEventListener('click', load);
+  await load();
+}
+
+async function resolveException(id) {
+  const remarks = prompt('Resolution remarks (mandatory):');
+  if (!remarks) return;
+  try {
+    await api(`/exceptions/${id}/resolve`, { method: 'PUT', body: { resolutionRemarks: remarks } });
+    toast('Exception resolved', 'success');
+    window.__load();
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+main().catch((e) => toast(e.message, 'error'));
+</script>
+</body>
+</html>

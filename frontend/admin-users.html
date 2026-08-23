@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>User Management — MYFITNESS - SALES TEAM Expense Management</title>
+<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+const ROLES = ['SALES_USER','SM','RSM','NSM','FINAL_APPROVER','CENTRAL_TEAM','HRBP_PAYROLL','MANAGEMENT','ADMIN'];
+
+async function main() {
+  const content = renderLayout('User Management');
+  if (!content) return;
+
+  content.innerHTML = `
+    <div class="flex between mb-8">
+      <div></div>
+      <div class="flex gap-8">
+        <button id="exportUsersBtn">Export User List</button>
+        <button id="bulkOnboardBtn">Bulk Onboard New Users</button>
+        <button class="primary" id="newBtn">+ New User</button>
+      </div>
+    </div>
+    <div class="card"><div class="table-wrap"><table>
+      <thead><tr><th>Email</th><th>Employee</th><th>Roles</th><th>Status</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div></div>
+    <div id="modalRoot"></div>
+  `;
+
+  async function load() {
+    const users = await api('/users');
+    document.getElementById('rows').innerHTML = users.map((u) => `
+      <tr>
+        <td>${u.email}</td>
+        <td>${u.employee ? u.employee.name : '—'}</td>
+        <td>${u.roles.map((r) => `<span class="badge blue">${roleDisplay(r.role).replace('_',' ')}</span>`).join(' ')}</td>
+        <td><span class="badge ${u.status === 'ACTIVE' ? 'green' : 'red'}">${u.status}</span></td>
+        <td>
+          <button class="small" onclick="toggleStatus('${u.id}','${u.status}')">${u.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}</button>
+          <button class="small" onclick="resetPassword('${u.id}')">Reset Password</button>
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  document.getElementById('newBtn').addEventListener('click', () => {
+    const root = document.getElementById('modalRoot');
+    root.innerHTML = `
+      <div class="modal-backdrop"><div class="modal">
+        <h3>New User</h3>
+        <div class="field"><label>Email</label><input id="m_email" type="email" /></div>
+        <div class="field"><label>Temporary Password</label><input id="m_password" type="text" /></div>
+        <div class="field"><label>Roles</label>
+          <div>${ROLES.map((r) => `<label style="display:inline-flex;gap:4px;font-weight:400;margin-right:10px"><input type="checkbox" value="${r}" class="roleCheck" /> ${roleDisplay(r).replace('_',' ')}</label>`).join('')}</div>
+        </div>
+        <div class="modal-actions"><button id="m_cancel">Cancel</button><button class="primary" id="m_save">Create</button></div>
+      </div></div>
+    `;
+    document.getElementById('m_cancel').addEventListener('click', () => (root.innerHTML = ''));
+    document.getElementById('m_save').addEventListener('click', async () => {
+      const roles = Array.from(document.querySelectorAll('.roleCheck:checked')).map((c) => c.value);
+      const email = document.getElementById('m_email').value;
+      const password = document.getElementById('m_password').value;
+      if (!email || !password || !roles.length) return toast('Email, password and at least one role are required', 'error');
+      try {
+        await api('/users', { method: 'POST', body: { email, password, roles } });
+        root.innerHTML = '';
+        toast('User created', 'success');
+        await load();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+  });
+
+  window.toggleStatus = async (id, status) => {
+    await api(`/users/${id}/status`, { method: 'PUT', body: { status: status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' } });
+    await load();
+  };
+  window.resetPassword = async (id) => {
+    const result = await api(`/users/${id}/reset-password`, { method: 'POST' });
+    alert(`Temporary password: ${result.tempPassword}\n\nShare this with the user securely — it will not be shown again.`);
+  };
+
+  document.getElementById('exportUsersBtn').addEventListener('click', async () => {
+    const btn = document.getElementById('exportUsersBtn');
+    btn.disabled = true;
+    try {
+      const res = await fetch('/api/users?format=xlsx', { headers: { Authorization: `Bearer ${getToken()}` } });
+      if (!res.ok) throw new Error('Export failed');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'User_Directory.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('bulkOnboardBtn').addEventListener('click', async () => {
+    if (!confirm(
+      'This creates a login for every active employee who doesn\'t already have one, and generates a random temporary password for each.\n\n' +
+      'Those passwords appear ONE TIME ONLY, in the Excel file this downloads next — they are not stored anywhere and cannot be shown again. ' +
+      'If the download fails partway, use "Reset Password" on the affected individuals afterward.\n\n' +
+      'Continue?'
+    )) return;
+    const btn = document.getElementById('bulkOnboardBtn');
+    btn.disabled = true;
+    btn.textContent = 'Creating logins…';
+    try {
+      const res = await fetch('/api/users/bulk-onboard', { method: 'POST', headers: { Authorization: `Bearer ${getToken()}` } });
+      if (!res.ok) throw new Error('Bulk onboarding failed');
+      if ((res.headers.get('Content-Type') || '').includes('spreadsheetml')) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'New_User_Credentials.xlsx';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        toast('Credentials file downloaded — distribute it securely and delete it once shared', 'success');
+      } else {
+        toast('No employees needed onboarding — everyone already has a login', 'success');
+      }
+      await load();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Bulk Onboard New Users';
+    }
+  });
+
+  await load();
+}
+main().catch((e) => toast(e.message, 'error'));
+</script>
+</body>
+</html>

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>My Expenses — MYFITNESS - SALES TEAM Expense Management</title>
+<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+async function main() {
+  const content = renderLayout('My Expenses');
+  if (!content) return;
+
+  content.innerHTML = `
+    <div class="flex between mb-8">
+      <div class="text-muted" id="claimCountLabel" style="font-weight:700"></div>
+      <a href="/new-expense.html"><button class="primary">+ New Expense Claim</button></a>
+    </div>
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Claim ID</th><th>Cycle</th><th>Status</th><th class="num">Original Claim</th><th class="num">Total Deduction</th><th class="num">Final Payable</th><th></th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div id="emptyState" style="display:none" class="empty-state">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="margin:0 auto 10px;color:var(--text-faint)"><rect x="6" y="3" width="9" height="18" rx="1.5"/><path d="M9 8h3M9 12h3"/><path d="M15 7l3 3v11H6"/></svg>
+        <h3>No expense claims yet</h3>
+        <p>Create your first claim for the current expense cycle.</p>
+        <a href="/new-expense.html"><button class="primary mt-16">+ New Expense Claim</button></a>
+      </div>
+    </div>
+  `;
+
+  const claims = await api('/claims/mine');
+  const rows = document.getElementById('rows');
+  document.getElementById('claimCountLabel').textContent = claims.length ? `${claims.length} claim${claims.length === 1 ? '' : 's'}` : '';
+  if (!claims.length) {
+    document.querySelector('.table-wrap').style.display = 'none';
+    document.getElementById('emptyState').style.display = 'block';
+    return;
+  }
+  // Most recent expense CYCLE first (not creation order) — a personal claim history reads
+  // like a statement, and claims aren't always created in the same order as their cycles.
+  const sorted = [...claims].sort((a, b) => (b.cycle.year - a.cycle.year) || (b.cycle.month - a.cycle.month));
+  rows.innerHTML = sorted.map((c) => `
+    <tr>
+      <td><a href="/claim-detail.html?id=${c.id}">${c.claimNumber}</a></td>
+      <td>${fmtCycleShort(c.cycle.label)}</td>
+      <td>${statusBadge(c.status)}</td>
+      <td class="num">${fmtMoney(c.originalClaimAmount)}</td>
+      <td class="num">${fmtMoney(c.totalDeduction)}</td>
+      <td class="num" style="font-weight:800">${fmtMoney(c.finalPayable)}</td>
+      <td><a href="/claim-detail.html?id=${c.id}"><button class="small">Open</button></a></td>
+    </tr>
+  `).join('');
+}
+main().catch((e) => toast(e.message, 'error'));
+</script>
+</body>
+</html>

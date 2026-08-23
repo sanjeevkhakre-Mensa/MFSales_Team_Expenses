@@ -1,0 +1,24 @@
+node_modules/
+.env
+backend/storage/documents/*
+!backend/storage/documents/.gitkeep
+backend/storage/exports/*
+!backend/storage/exports/.gitkeep
+*.log
+
+# Real employee/claim data dumps from scripts/backup-data.js — these are full exports of
+# real people's data and must NEVER be committed, regardless of repo visibility. Back these
+# up by copying the folder somewhere private (e.g. an encrypted drive), not via git.
+/backups/
+
+# Contains one real employee's real name and a real month's worth of daily travel-claim
+# detail (dates, cities, amounts) — used only to give prisma/seed.js realistic sample data
+# to seed a fresh dev database with. Must never be committed. To re-seed with real-shaped
+# sample data locally, supply your own file at this exact path in the same shape (see
+# prisma/seed.js) — seed.js still runs fine without it, just with less realistic data.
+backend/prisma/seedData/
+
+# One-off local utility scripts — hardcoded local dev DB credentials and machine-specific
+# absolute paths, not part of the running app.
+backend/importUserList.js
+backend/generateFinalReport.js

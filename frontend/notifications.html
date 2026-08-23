@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Notifications — MYFITNESS - SALES TEAM Expense Management</title>
+<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+async function main() {
+  const content = renderLayout('Notifications');
+  if (!content) return;
+  content.innerHTML = `<div class="flex between mb-8"><div></div><button id="readAllBtn">Mark all as read</button></div><div class="card" id="list"></div>`;
+
+  async function load() {
+    const notifications = await api('/notifications');
+    document.getElementById('list').innerHTML = notifications.length
+      ? notifications.map((n) => `
+        <div class="flex between" style="padding:10px 0;border-bottom:1px solid var(--border);${n.isRead ? 'opacity:0.6' : ''}">
+          <div>
+            <div style="font-weight:600">${n.title}</div>
+            <div class="text-muted">${n.message}</div>
+            <div class="text-muted" style="font-size:11px">${fmtDateTime(n.createdAt)}</div>
+          </div>
+          ${n.claimId ? `<a href="/claim-detail.html?id=${n.claimId}"><button class="small">View</button></a>` : ''}
+        </div>
+      `).join('')
+      : '<div class="empty-state">No notifications yet.</div>';
+  }
+
+  document.getElementById('readAllBtn').addEventListener('click', async () => {
+    await api('/notifications/read-all', { method: 'PUT' });
+    await load();
+  });
+
+  await load();
+}
+main().catch((e) => toast(e.message, 'error'));
+</script>
+</body>
+</html>

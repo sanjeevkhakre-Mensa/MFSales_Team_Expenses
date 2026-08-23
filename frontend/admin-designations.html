@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Designation Master — MYFITNESS - SALES TEAM Expense Management</title>
+<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+async function main() {
+  const content = renderLayout('Designation Master');
+  if (!content) return;
+
+  content.innerHTML = `
+    <p class="text-muted mb-8">
+      A designation is the level an employee holds for their OWN travel claims — separate
+      from the review role (ASM/RSM/etc.) they might also hold. Adding one here makes it
+      available everywhere immediately; its Policy Master rates start unconfigured until
+      an Admin sets them — never guessed.
+    </p>
+    <div class="flex between mb-8"><div></div><button class="primary" id="newBtn">+ New Designation</button></div>
+    <div class="card"><div class="table-wrap"><table>
+      <thead><tr><th>Code</th><th>Label</th><th>Level</th><th>Status</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div></div>
+    <div id="modalRoot"></div>
+  `;
+
+  let designations = [];
+  async function load() {
+    designations = await api('/employees/designations');
+    document.getElementById('rows').innerHTML = designations.map((d) => `
+      <tr>
+        <td class="mono" style="font-family:monospace">${d.code}</td>
+        <td>${d.label}</td>
+        <td>${d.level}</td>
+        <td><span class="badge ${d.status === 'ACTIVE' ? 'green' : 'gray'}">${d.status}</span></td>
+        <td><button class="small" onclick='openEditModal(${JSON.stringify(d).replace(/'/g, "&apos;")})'>Edit</button></td>
+      </tr>
+    `).join('');
+  }
+
+  document.getElementById('newBtn').addEventListener('click', () => {
+    const root = document.getElementById('modalRoot');
+    root.innerHTML = `
+      <div class="modal-backdrop"><div class="modal">
+        <h3>New Designation</h3>
+        <div class="field"><label>Code (short, e.g. RSM)</label><input id="m_code" /></div>
+        <div class="field"><label>Label (shown in the app)</label><input id="m_label" /></div>
+        <div class="field"><label>Level (hierarchy order, higher = more senior)</label><input type="number" id="m_level" value="0" /></div>
+        <div class="modal-actions"><button id="m_cancel">Cancel</button><button class="primary" id="m_save">Create</button></div>
+      </div></div>
+    `;
+    document.getElementById('m_cancel').addEventListener('click', () => (root.innerHTML = ''));
+    document.getElementById('m_save').addEventListener('click', async () => {
+      const code = document.getElementById('m_code').value.trim();
+      const label = document.getElementById('m_label').value.trim();
+      const level = Number(document.getElementById('m_level').value || 0);
+      if (!code || !label) return toast('Code and label are required', 'error');
+      try {
+        await api('/employees/designations', { method: 'POST', body: { code, label, level } });
+        root.innerHTML = '';
+        toast('Designation created — configure its Policy Master rates next', 'success');
+        await load();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+  });
+
+  window.openEditModal = (d) => {
+    const root = document.getElementById('modalRoot');
+    root.innerHTML = `
+      <div class="modal-backdrop"><div class="modal">
+        <h3>Edit ${d.code}</h3>
+        <div class="field"><label>Label</label><input id="m_label" value="${d.label}" /></div>
+        <div class="field"><label>Level</label><input type="number" id="m_level" value="${d.level}" /></div>
+        <div class="field"><label>Status</label><select id="m_status">
+          <option value="ACTIVE" ${d.status === 'ACTIVE' ? 'selected' : ''}>ACTIVE</option>
+          <option value="INACTIVE" ${d.status === 'INACTIVE' ? 'selected' : ''}>INACTIVE</option>
+        </select></div>
+        <div class="modal-actions"><button id="m_cancel">Cancel</button><button class="primary" id="m_save">Save</button></div>
+      </div></div>
+    `;
+    document.getElementById('m_cancel').addEventListener('click', () => (root.innerHTML = ''));
+    document.getElementById('m_save').addEventListener('click', async () => {
+      try {
+        await api(`/employees/designations/${d.id}`, {
+          method: 'PUT',
+          body: { label: document.getElementById('m_label').value.trim(), level: Number(document.getElementById('m_level').value), status: document.getElementById('m_status').value },
+        });
+        root.innerHTML = '';
+        toast('Designation updated', 'success');
+        await load();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+  };
+
+  await load();
+}
+main().catch((e) => toast(e.message, 'error'));
+</script>
+</body>
+</html>

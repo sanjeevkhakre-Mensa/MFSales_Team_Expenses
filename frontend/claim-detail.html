@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Claim Detail — MYFITNESS - SALES TEAM Expense Management</title>
+<link rel="stylesheet" href="/css/app.css" />
+<style>
+  .editable-cell { cursor: pointer; border-radius: var(--radius-sm); transition: background-color .15s var(--ease, ease); }
+  .editable-cell:hover { background: var(--primary-bg); box-shadow: inset 0 0 0 1px var(--primary); }
+  .editable-cell::after { content: "✎"; font-size: 10px; color: var(--primary); margin-left: 6px; opacity: .6; }
+  .inline-edit-form { display: flex; flex-direction: column; gap: 6px; min-width: 260px; padding: 4px 0; }
+  .inline-edit-form .row2 { display: flex; gap: 8px; }
+  .inline-edit-form input, .inline-edit-form textarea { padding: 5px 7px; font-size: 12.5px; }
+  .inline-edit-form .hint { font-size: 11px; color: var(--text-muted); }
+</style>
+</head>
+<body>
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+const STAGE_STATUS = { SM: 'SM_REVIEW', RSM: 'RSM_REVIEW', NSM: 'NSM_REVIEW', CENTRAL: 'CENTRAL_VALIDATION' };
+const STAGE_ROLE = { SM: 'SM', RSM: 'RSM', NSM: 'NSM', CENTRAL: 'CENTRAL_TEAM' };
+// SM/RSM/NSM are 1:1 assignments (employee.smId/rsmId/nsmId) — holding the role isn't
+// enough on its own, since plenty of real people hold more than one review role (e.g. an
+// ASM who's also an RSM for a different team). CENTRAL has no assignee field: it's
+// pool-based, any CENTRAL_TEAM holder may act. Mirrors STAGE_ASSIGNEE_FIELD in
+// backend/src/services/workflowService.js exactly — this must stay in sync with it.
+const STAGE_ASSIGNEE_FIELD = { SM: 'smId', RSM: 'rsmId', NSM: 'nsmId' };
+let claimId, claim;
+let currentActiveStage = null; // which stage (SM/RSM/NSM/CENTRAL) the claim is sitting at right now
+let currentCanAct = false;     // whether the logged-in user is actually allowed to act at that stage
+
+async function main() {
+  const content = renderLayout('Claim Detail');
+  if (!content) return;
+  claimId = new URLSearchParams(window.location.search).get('id');
+  if (!claimId) { content.innerHTML = '<div class="empty-state"><h3>No claim specified</h3></div>'; return; }
+  await load(content);
+}
+
+async function load(content) {
+  claim = await api(`/claims/${claimId}`);
+  const user = getCurrentUser();
+
+  const activeStage = Object.keys(STAGE_STATUS).find((s) => STAGE_STATUS[s] === claim.status);
+  const hasStageRole = activeStage && user.roles.includes(STAGE_ROLE[activeStage]);
+  const assigneeField = activeStage && STAGE_ASSIGNEE_FIELD[activeStage];
+  const isAssignedReviewer = !assigneeField || user.employeeId === claim.employee[assigneeField];
+  const canAct = activeStage && (user.roles.includes('ADMIN') || (hasStageRole && isAssignedReviewer));
+  currentActiveStage = activeStage;
+  currentCanAct = canAct;
+
+  content.innerHTML = `
+    <div class="flex between mb-8">
+      <div>
+        <h2>${claim.claimNumber}</h2>
+        <div class="text-muted">${claim.employee.name} (${claim.employee.employeeCode}) · ${claim.employee.designation.label} · ${fmtCycleShort(claim.cycle.label)}</div>
+      </div>
+      <div>${statusBadge(claim.status)} ${claim.isLateSubmission ? '<span class="badge orange">LATE SUBMISSION</span>' : ''}</div>
+    </div>
+
+    <div class="kpi-row">
+      <div class="kpi"><div class="kpi-label">Original Claim</div><div class="kpi-value">${fmtMoney(claim.originalClaimAmount)}</div></div>
+      <div class="kpi"><div class="kpi-label">System Eligible</div><div class="kpi-value">${fmtMoney(claim.systemEligibleAmount)}</div></div>
+      <div class="kpi"><div class="kpi-label">Total Deduction</div><div class="kpi-value">${fmtMoney(claim.totalDeduction)}</div></div>
+      <div class="kpi"><div class="kpi-label">Final Payable</div><div class="kpi-value">${fmtMoney(claim.finalPayable)}</div></div>
+    </div>
+
+    ${canAct ? actionPanelHtml(activeStage) : ''}
+
+    <div class="tabs">
+      <button data-tab="items" class="active">Line Items</button>
+      <button data-tab="validations">Validation Results</button>
+      <button data-tab="exceptions">Exceptions</button>
+      <button data-tab="deductions">Deduction Ledger</button>
+      <button data-tab="documents">Documents</button>
+      <button data-tab="timeline">Audit Timeline</button>
+    </div>
+    <div id="tabContent" class="card"></div>
+
+    ${hasRole('ADMIN') && claim.status !== 'PAID' ? `
+      <div class="card" style="border-color:var(--red)">
+        <div class="card-title">Danger Zone</div>
+        <p class="text-muted" style="margin-bottom:12px">Permanently deletes this claim and all its line items, deductions, documents, and workflow history. Use this for genuinely bad data (wrong employee, duplicate import, test data) — not as a substitute for send-back or a deduction on a legitimate claim. This cannot be undone.</p>
+        <button class="danger" id="resetClaimBtn">Reset / Delete This Expense</button>
+      </div>
+    ` : ''}
+  `;
+
+  bindActionPanel(activeStage);
+  bindTabs();
+  bindDangerZone();
+  showTab('items');
+}
+
+function actionPanelHtml(stage) {
+  // No reject/send-back in the maker-checker matrix — a checker only ever Approves,
+  // optionally preceded by a Deduction.
+  return `
+    <div class="card" style="border-color:var(--primary)">
+      <div class="card-title">Review Actions — ${roleDisplay(STAGE_ROLE[stage]).replace('_', ' ')}</div>
+      <div class="flex gap-8">
+        <button class="primary" id="btnApprove">Approve</button>
+        <button id="btnDeduct">Deduct</button>
+        ${stage === 'CENTRAL' ? '<button id="btnRevalidate">Re-run Validation</button>' : ''}
+      </div>
+      <div id="deductModalRoot"></div>
+    </div>
+  `;
+}
+
+function bindActionPanel(stage) {
+  if (!stage) return;
+  const approveBtn = document.getElementById('btnApprove');
+  const deductBtn = document.getElementById('btnDeduct');
+  const revalidateBtn = document.getElementById('btnRevalidate');
+
+  if (approveBtn) approveBtn.addEventListener('click', async () => {
+    if (!confirm(`Approve this claim at ${roleDisplay(stage)} stage?`)) return;
+    try {
+      await api(`/workflow/${claimId}/${stage}/approve`, { method: 'POST', body: {} });
+      toast('Claim approved', 'success');
+      await load(document.getElementById('content'));
+    } catch (err) { toast(err.message, 'error'); }
+  });
+
+  if (deductBtn) deductBtn.addEventListener('click', () => openDeductModal(stage));
+
+  if (revalidateBtn) revalidateBtn.addEventListener('click', async () => {
+    try {
+      await api(`/workflow/${claimId}/revalidate`, { method: 'POST' });
+      toast('Validation engine re-run complete', 'success');
+      await load(document.getElementById('content'));
+    } catch (err) { toast(err.message, 'error'); }
+  });
+}
+
+function bindDangerZone() {
+  const resetBtn = document.getElementById('resetClaimBtn');
+  if (!resetBtn) return;
+  resetBtn.addEventListener('click', async () => {
+    if (!confirm(`Permanently delete claim ${claim.claimNumber}? This removes all its line items, deductions, documents, and history. This cannot be undone.`)) return;
+    const reason = prompt('Reason for resetting this claim (mandatory):');
+    if (!reason || !reason.trim()) return toast('A reason is required', 'error');
+    try {
+      await api(`/claims/${claimId}/reset`, { method: 'POST', body: { reason } });
+      toast('Claim reset', 'success');
+      window.location.href = '/my-expenses.html';
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+}
+
+// Deducting from a specific day is the primary path — it's the only way the ledger and the
+// Line Items table can show *which* expense a deduction was actually made against. Deducting
+// from the claim's total is kept available (reviewers occasionally do mean a blanket
+// adjustment) but demoted to a collapsed, secondary option below the primary form.
+function itemDeductedSoFar(itemId) {
+  return claim.deductions.filter((d) => d.itemId === itemId).reduce((s, d) => s + Number(d.deductionAmount), 0);
+}
+
+function openDeductModal(stage) {
+  const root = document.getElementById('deductModalRoot');
+  const itemOptions = claim.items
+    .map((i) => {
+      const deducted = itemDeductedSoFar(i.id);
+      const remaining = Number(i.totalDailyClaim) - deducted;
+      const deductedNote = deducted > 0 ? ` · already deducted ${fmtMoney(deducted)}` : '';
+      return `<option value="${i.id}" data-remaining="${remaining}">${fmtDate(i.date)} · ${i.travelType} · claimed ${fmtMoney(i.totalDailyClaim)}${deductedNote}</option>`;
+    })
+    .join('');
+
+  root.innerHTML = `
+    <div class="modal-backdrop">
+      <div class="modal">
+        <h3>Deduct from a Specific Expense</h3>
+        <div class="field"><label>Expense line (date)</label><select id="d_item">${itemOptions}</select></div>
+        <div class="field"><label>Amount (₹)</label><input type="number" id="d_amount" min="1" /></div>
+        <div id="d_remainingHint" class="text-muted" style="font-size:12px;margin:-6px 0 10px"></div>
+        <div class="field"><label>Category</label><input id="d_category" placeholder="e.g. Excess claim, Policy deviation" /></div>
+        <div class="field"><label>Reason (mandatory)</label><textarea id="d_reason" rows="3"></textarea></div>
+        <div class="modal-actions">
+          <button id="d_cancel">Cancel</button>
+          <button class="primary" id="d_submit">Save Line Deduction</button>
+        </div>
+        <div class="mt-16" style="border-top:1px solid var(--border);padding-top:12px">
+          <button class="ghost small" id="d_toggleWhole">Deduct from total claim amount instead ▾</button>
+          <div id="d_wholeSection" style="display:none;margin-top:10px">
+            <div class="text-muted" style="font-size:12px;margin-bottom:10px">Use only for a blanket adjustment that isn't tied to one day — line deductions above are preferred since they stay traceable to a specific expense.</div>
+            <div class="field"><label>Amount (₹)</label><input type="number" id="dw_amount" min="1" /></div>
+            <div class="field"><label>Category</label><input id="dw_category" placeholder="e.g. Excess claim, Policy deviation" /></div>
+            <div class="field"><label>Reason (mandatory)</label><textarea id="dw_reason" rows="3"></textarea></div>
+            <div class="modal-actions">
+              <button id="dw_submit">Save Whole-Claim Deduction</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const itemSelect = document.getElementById('d_item');
+  const hint = document.getElementById('d_remainingHint');
+  const updateHint = () => {
+    const opt = itemSelect.selectedOptions[0];
+    hint.textContent = opt ? `Remaining on this line after existing deductions: ${fmtMoney(opt.dataset.remaining)}` : '';
+  };
+  if (itemSelect.options.length) { updateHint(); itemSelect.addEventListener('change', updateHint); }
+  else hint.textContent = 'This claim has no line items to deduct from yet.';
+
+  document.getElementById('d_cancel').addEventListener('click', () => (root.innerHTML = ''));
+
+  document.getElementById('d_toggleWhole').addEventListener('click', (e) => {
+    const section = document.getElementById('d_wholeSection');
+    const show = section.style.display === 'none';
+    section.style.display = show ? 'block' : 'none';
+    e.target.textContent = show ? 'Deduct from total claim amount instead ▴' : 'Deduct from total claim amount instead ▾';
+  });
+
+  document.getElementById('d_submit').addEventListener('click', async () => {
+    const itemId = itemSelect.value;
+    const amount = Number(document.getElementById('d_amount').value);
+    const category = document.getElementById('d_category').value || 'General';
+    const reason = document.getElementById('d_reason').value;
+    if (!itemId) return toast('Select an expense line', 'error');
+    if (!amount || amount <= 0) return toast('Enter a valid amount', 'error');
+    if (!reason.trim()) return toast('Reason is mandatory', 'error');
+    const remaining = Number(itemSelect.selectedOptions[0].dataset.remaining);
+    if (amount > remaining && !confirm(`This deducts more (${fmtMoney(amount)}) than this line has remaining (${fmtMoney(remaining)}). Continue anyway?`)) return;
+    try {
+      await api(`/workflow/${claimId}/${stage}/deduct`, { method: 'POST', body: { amount, category, reason, itemId } });
+      root.innerHTML = '';
+      toast('Line deduction recorded', 'success');
+      await load(document.getElementById('content'));
+    } catch (err) { toast(err.message, 'error'); }
+  });
+
+  document.getElementById('dw_submit').addEventListener('click', async () => {
+    const amount = Number(document.getElementById('dw_amount').value);
+    const category = document.getElementById('dw_category').value || 'General';
+    const reason = document.getElementById('dw_reason').value;
+    if (!amount || amount <= 0) return toast('Enter a valid amount', 'error');
+    if (!reason.trim()) return toast('Reason is mandatory', 'error');
+    try {
+      await api(`/workflow/${claimId}/${stage}/deduct`, { method: 'POST', body: { amount, category, reason } });
+      root.innerHTML = '';
+      toast('Whole-claim deduction recorded', 'success');
+      await load(document.getElementById('content'));
+    } catch (err) { toast(err.message, 'error'); }
+  });
+}
+
+function bindTabs() {
+  document.querySelectorAll('.tabs button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tabs button').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      showTab(btn.dataset.tab);
+    });
+  });
+}
+
+function showTab(tab) {
+  const el = document.getElementById('tabContent');
+  if (tab === 'items') {
+    el.innerHTML = renderItemsTable();
+    if (currentCanAct) bindItemEditCells();
+  } else if (tab === 'validations') {
+    el.innerHTML = tableHtml(
+      ['Rule', 'Category', 'Severity', 'Message', 'When'],
+      claim.validations.map((v) => [v.ruleId, v.category, severityBadge(v.severity), v.message, fmtDateTime(v.createdAt)])
+    );
+  } else if (tab === 'exceptions') {
+    el.innerHTML = claim.exceptions.length
+      ? tableHtml(['Category', 'Severity', 'Status', 'Description', 'When'], claim.exceptions.map((e) => [e.category, e.severity, e.status, e.description, fmtDateTime(e.createdAt)]))
+      : '<div class="empty-state">No exceptions raised.</div>';
+  } else if (tab === 'deductions') {
+    el.innerHTML = claim.deductions.length
+      ? tableHtml(['Expense Line', 'Stage', 'Category', 'By', 'Amount', 'Balance After', 'Reason', 'When'], claim.deductions.map((d) => [deductionLineLabel(d), roleDisplay(d.stage), d.category, d.user ? d.user.email : 'SYSTEM', fmtMoney(d.deductionAmount), fmtMoney(d.balanceAfter), d.reason, fmtDateTime(d.createdAt)]))
+      : '<div class="empty-state">No deductions recorded.</div>';
+  } else if (tab === 'documents') {
+    el.innerHTML = claim.documents.length
+      ? claim.documents.map((d) => `<div class="flex between mt-8"><div><span class="badge gray">${d.category}</span> ${d.fileName}</div><a href="/api/documents/file/${d.id}" target="_blank"><button class="small">View</button></a></div>`).join('')
+      : '<div class="empty-state">No documents uploaded.</div>';
+  } else if (tab === 'timeline') {
+    el.innerHTML = `<div class="timeline">${claim.timeline.map((t) => `
+      <div class="timeline-item">
+        <div class="t-action">${t.action.replace(/_/g, ' ').replace(/\bSM\b/, 'ASM')}</div>
+        <div class="t-meta">${fmtDateTime(t.createdAt)} ${t.user ? '· ' + t.user.email : ''} ${t.reason ? '· ' + t.reason : ''}</div>
+      </div>
+    `).join('')}</div>`;
+  }
+}
+
+// Shows exactly which day a deduction applies to, and its reason, right in the Line Items
+// table — the whole point being a reviewer (or the employee) can see "deducted" vs
+// "approved as claimed" per day at a glance, not just a single lump total for the claim.
+function itemDeductionCellHtml(itemId) {
+  const rows = claim.deductions.filter((d) => d.itemId === itemId);
+  if (!rows.length) return '<span class="badge green">No deduction</span>';
+  const total = rows.reduce((s, d) => s + Number(d.deductionAmount), 0);
+  const reasons = rows.map((d) => `${roleDisplay(d.stage)}: ${d.reason}`).join('; ');
+  return `<span class="badge orange" title="${reasons.replace(/"/g, '&quot;')}">-${fmtMoney(total)}</span>`;
+}
+
+function deductionLineLabel(d) {
+  if (!d.itemId) return '<span class="badge gray">Whole claim</span>';
+  const item = claim.items.find((i) => i.id === d.itemId);
+  return item ? fmtDate(item.date) : '<span class="text-muted">Deleted line</span>';
+}
+
+// Line Items table now renders its own markup (rather than the generic tableHtml() string
+// helper) because the Deduction/Final Amount cells need data attributes and click handlers
+// for inline editing — reviewers can click either cell to record a deduction against that
+// exact day without opening the separate modal.
+function renderItemsTable() {
+  const headers = ['Date', 'Day Type', 'Travel', 'Route', 'TC', 'Claimed KM', 'System KM', 'Claimed Allowance', 'Actuals', 'Total Claimed', 'Deduction', 'Final Amount'];
+  const rows = claim.items.map((i) => {
+    const deducted = itemDeductedSoFar(i.id);
+    const finalAmount = Number(i.totalDailyClaim) - deducted;
+    const editAttrs = currentCanAct ? `class="editable-cell" data-item-id="${i.id}"` : '';
+    return `
+      <tr class="${isSunday(i.date) ? 'sunday-row' : ''}" data-row-item-id="${i.id}">
+        <td>${fmtDate(i.date)} – ${isSunday(i.date) ? `<span class="badge red">${dayAbbrev(i.date)}</span>` : dayAbbrev(i.date)}</td>
+        <td>${i.dayType.replace('_', ' ')}</td>
+        <td>${i.travelType}</td>
+        <td>${i.fromCity ? i.fromCity.name : '—'} → ${i.toCity ? i.toCity.name : '—'}</td>
+        <td>${i.tc ?? '—'}</td>
+        <td>${i.claimedKm ?? '—'}</td>
+        <td>${i.systemKm ?? '—'}</td>
+        <td>${fmtMoney(i.claimedAllowance)}</td>
+        <td>${fmtMoney(i.actualsAmount)}</td>
+        <td>${fmtMoney(i.totalDailyClaim)}</td>
+        <td data-cell="deduction" ${editAttrs}>${itemDeductionCellHtml(i.id)}</td>
+        <td data-cell="final" ${editAttrs}>${fmtMoney(finalAmount)}</td>
+      </tr>`;
+  }).join('');
+  return `<div class="table-wrap"><table><thead><tr>${headers.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function bindItemEditCells() {
+  document.querySelectorAll('#tabContent .editable-cell').forEach((cell) => {
+    cell.addEventListener('click', () => openInlineDeductEditor(cell.dataset.itemId));
+  });
+}
+
+// Clicking the Deduction or Final Amount cell turns BOTH cells for that row into one linked
+// inline form. Deductions are an immutable, append-only ledger (spec section 52/53) — so
+// "editing" here always means recording a further deduction for this line, never rewriting
+// a past one. The Amount and Final Amount inputs are just two views of the same number
+// (Final = remaining after existing deductions − new amount), kept in sync live, so a
+// reviewer can type in whichever one they find more natural.
+function openInlineDeductEditor(itemId) {
+  const item = claim.items.find((i) => i.id === itemId);
+  const row = document.querySelector(`tr[data-row-item-id="${itemId}"]`);
+  if (!item || !row) return;
+
+  const deductedSoFar = itemDeductedSoFar(itemId);
+  const remaining = Number(item.totalDailyClaim) - deductedSoFar;
+  const deductionTd = row.querySelector('td[data-cell="deduction"]');
+  const finalTd = row.querySelector('td[data-cell="final"]');
+  finalTd.style.display = 'none';
+  finalTd.classList.remove('editable-cell'); // hidden but still in the DOM — must lose the class too, or a stray click re-opens a second editor on top of this one
+  deductionTd.colSpan = 2;
+  deductionTd.classList.remove('editable-cell');
+
+  deductionTd.innerHTML = `
+    <div class="inline-edit-form">
+      <div class="hint">Claimed ${fmtMoney(item.totalDailyClaim)}${deductedSoFar > 0 ? ` · already deducted ${fmtMoney(deductedSoFar)}` : ''} · remaining ${fmtMoney(remaining)}</div>
+      <div class="row2">
+        <div style="flex:1"><label style="font-size:11px">Deduction Amount (₹)</label><input type="number" id="ie_amount" min="0" /></div>
+        <div style="flex:1"><label style="font-size:11px">Final Amount (₹)</label><input type="number" id="ie_final" value="${remaining}" /></div>
+      </div>
+      <input id="ie_reason" placeholder="Reason (mandatory)" />
+      <div class="flex gap-8">
+        <button class="small primary" id="ie_save">Save</button>
+        <button class="small" id="ie_cancel">Cancel</button>
+      </div>
+    </div>
+  `;
+
+  // The cell's own "click to open" listener (attached back when the table was first
+  // rendered) is still on deductionTd — removing the CSS class above doesn't remove it.
+  // Without this, clicking anything inside the form (an input, Save, Cancel) bubbles up
+  // and silently re-triggers that old listener, popping a second fresh editor open right
+  // on top of whatever the reviewer was doing.
+  deductionTd.querySelector('.inline-edit-form').addEventListener('click', (e) => e.stopPropagation());
+
+  const amountInput = document.getElementById('ie_amount');
+  const finalInput = document.getElementById('ie_final');
+  amountInput.addEventListener('input', () => {
+    const amt = Number(amountInput.value) || 0;
+    finalInput.value = (remaining - amt).toFixed(2);
+  });
+  finalInput.addEventListener('input', () => {
+    const fin = Number(finalInput.value);
+    if (Number.isNaN(fin)) return;
+    amountInput.value = (remaining - fin).toFixed(2);
+  });
+
+  document.getElementById('ie_cancel').addEventListener('click', () => showTab('items'));
+
+  document.getElementById('ie_save').addEventListener('click', async () => {
+    const amount = Number(amountInput.value);
+    const reason = document.getElementById('ie_reason').value;
+    if (!amount || amount <= 0) {
+      return toast('Enter a deduction amount greater than 0 (to leave this line unchanged, use Cancel)', 'error');
+    }
+    if (amount < 0 - 0.001 || Number(finalInput.value) > remaining + 0.01) {
+      return toast('Final Amount can\'t be increased above what remains — deductions can only be added, not reversed, on this ledger.', 'error');
+    }
+    if (!reason.trim()) return toast('Reason is mandatory', 'error');
+    if (amount > remaining && !confirm(`This deducts more (${fmtMoney(amount)}) than this line has remaining (${fmtMoney(remaining)}). Continue anyway?`)) return;
+    try {
+      await api(`/workflow/${claimId}/${currentActiveStage}/deduct`, { method: 'POST', body: { amount, category: 'General', reason, itemId } });
+      toast('Line deduction recorded', 'success');
+      await load(document.getElementById('content'));
+    } catch (err) { toast(err.message, 'error'); }
+  });
+}
+
+function tableHtml(headers, rows, rowClasses) {
+  return `<div class="table-wrap"><table><thead><tr>${headers.map((h) => `<th>${h}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map((r, idx) => `<tr class="${rowClasses ? rowClasses[idx] || '' : ''}">${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+
+main().catch((e) => toast(e.message, 'error'));
+</script>
+</body>
+</html>

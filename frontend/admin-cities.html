@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>City Master — MYFITNESS - SALES TEAM Expense Management</title>
+<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+async function main() {
+  const content = renderLayout('City Master');
+  if (!content) return;
+
+  content.innerHTML = `
+    <div class="flex between mb-8">
+      <div class="field" style="min-width:260px"><input id="search" placeholder="Search city name" /></div>
+      <button class="primary" id="newBtn">+ New City</button>
+    </div>
+    <div class="card"><div class="table-wrap"><table>
+      <thead><tr><th>Name</th><th>State</th><th>Region</th><th>Tier</th><th>Status</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div></div>
+    <div id="modalRoot"></div>
+  `;
+
+  let cities = [];
+  async function load() {
+    const search = document.getElementById('search').value;
+    cities = await api(`/cities${search ? `?search=${encodeURIComponent(search)}` : ''}`);
+    document.getElementById('rows').innerHTML = cities.map((c) => `
+      <tr>
+        <td>${c.name}</td><td>${c.state || '—'}</td><td>${c.region || '—'}</td>
+        <td><span class="badge ${c.tier === 'TIER_1' ? 'green' : c.tier === 'TIER_2' ? 'blue' : c.tier === 'TIER_3' ? 'yellow' : 'red'}">${c.tier.replace('_', ' ')}</span></td>
+        <td>${c.status}</td>
+        <td><button class="small" onclick='openModal(${JSON.stringify(c).replace(/'/g, "&apos;")})'>Edit</button></td>
+      </tr>
+    `).join('');
+  }
+
+  function openModal(city) {
+    const root = document.getElementById('modalRoot');
+    root.innerHTML = `
+      <div class="modal-backdrop"><div class="modal">
+        <h3>${city ? 'Edit City' : 'New City'}</h3>
+        <div class="field">
+          <label>Name</label>
+          <div class="flex gap-8">
+            <input id="m_name" value="${city ? city.name : ''}" style="flex:1" />
+            <button type="button" id="m_wikiLookup" class="small">Look up on Wikipedia</button>
+          </div>
+          <div id="m_wikiResult" class="mt-8" style="font-size:12px;display:none"></div>
+        </div>
+        <div class="field"><label>State</label><input id="m_state" value="${city && city.state ? city.state : ''}" /></div>
+        <div class="field"><label>Region</label><input id="m_region" value="${city && city.region ? city.region : ''}" /></div>
+        <div class="field"><label>Tier</label><select id="m_tier">
+          ${['UNMAPPED','TIER_1','TIER_2','TIER_3'].map((t) => `<option value="${t}" ${(city ? city.tier === t : t === 'UNMAPPED') ? 'selected' : ''}>${t.replace('_',' ')}</option>`).join('')}
+        </select></div>
+        <div class="grid cols-2">
+          <div class="field"><label>Latitude</label><input type="number" step="0.0001" id="m_lat" value="${city && city.latitude !== null && city.latitude !== undefined ? city.latitude : ''}" /></div>
+          <div class="field"><label>Longitude</label><input type="number" step="0.0001" id="m_lng" value="${city && city.longitude !== null && city.longitude !== undefined ? city.longitude : ''}" /></div>
+        </div>
+        <div class="modal-actions"><button id="m_cancel">Cancel</button><button class="primary" id="m_save">Save</button></div>
+      </div></div>
+    `;
+    document.getElementById('m_cancel').addEventListener('click', () => (root.innerHTML = ''));
+
+    // Auto-fills State + Latitude/Longitude from Wikipedia (no API key needed, unlike the
+    // Google Places search used elsewhere). Tier is never touched by this — it stays the
+    // spec's fixed Tier A/B/catch-all-C rule, an explicit Admin decision, never inferred
+    // from population or any other external signal.
+    document.getElementById('m_wikiLookup').addEventListener('click', async () => {
+      const name = document.getElementById('m_name').value.trim();
+      if (!name) return toast('Enter a city name first', 'error');
+      const resultEl = document.getElementById('m_wikiResult');
+      resultEl.style.display = 'block';
+      resultEl.innerHTML = 'Looking up…';
+      try {
+        const result = await api(`/cities/lookup-wikipedia?name=${encodeURIComponent(name)}`);
+        if (!result.found) {
+          resultEl.innerHTML = `<span class="badge orange">${result.reason || 'Not found on Wikipedia'}</span>`;
+          return;
+        }
+        if (result.state) document.getElementById('m_state').value = result.state;
+        if (result.latitude !== null) document.getElementById('m_lat').value = result.latitude;
+        if (result.longitude !== null) document.getElementById('m_lng').value = result.longitude;
+        resultEl.innerHTML = `
+          <span class="badge green">Found: ${result.title}</span> — ${result.description || ''}<br/>
+          <span class="text-muted">${result.extract ? result.extract.slice(0, 220) + (result.extract.length > 220 ? '…' : '') : ''}</span>
+          ${result.sourceUrl ? ` <a href="${result.sourceUrl}" target="_blank" rel="noopener">source</a>` : ''}
+        `;
+      } catch (err) {
+        resultEl.innerHTML = `<span class="badge red">${err.message}</span>`;
+      }
+    });
+    document.getElementById('m_save').addEventListener('click', async () => {
+      const body = {
+        name: document.getElementById('m_name').value,
+        state: document.getElementById('m_state').value,
+        region: document.getElementById('m_region').value,
+        tier: document.getElementById('m_tier').value,
+        latitude: document.getElementById('m_lat').value ? Number(document.getElementById('m_lat').value) : null,
+        longitude: document.getElementById('m_lng').value ? Number(document.getElementById('m_lng').value) : null,
+      };
+      if (!body.name) return toast('City name is required', 'error');
+      try {
+        if (city) await api(`/cities/${city.id}`, { method: 'PUT', body });
+        else await api('/cities', { method: 'POST', body });
+        root.innerHTML = '';
+        toast('City saved', 'success');
+        await load();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+  }
+  window.openModal = openModal;
+
+  document.getElementById('search').addEventListener('input', () => load());
+  document.getElementById('newBtn').addEventListener('click', () => openModal(null));
+  await load();
+}
+main().catch((e) => toast(e.message, 'error'));
+</script>
+</body>
+</html>

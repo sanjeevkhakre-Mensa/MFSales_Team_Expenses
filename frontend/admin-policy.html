@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Policy Master — MYFITNESS - SALES TEAM Expense Management</title>
+<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+let designations = [];
+const TIERS = ['TIER_1', 'TIER_2', 'TIER_3'];
+
+async function main() {
+  const content = renderLayout('Policy Master');
+  if (!content) return;
+
+  content.innerHTML = `
+    <div class="filters-bar">
+      <div class="field"><label>Policy Version</label><select id="versionSelect"></select></div>
+      <button id="newVersionBtn">+ New Version</button>
+      <button class="primary" id="activateBtn">Activate Selected Version</button>
+    </div>
+    <div class="card">
+      <div class="card-title">Local TA/DA Rates (₹ per day)</div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Designation</th><th>Tier 1</th><th>Tier 2</th><th>Tier 3</th></tr></thead>
+        <tbody id="localRows"></tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Outstation Rates (₹ per day) — Tier 1 shown as representative row; edit per-tier if your policy differs by tier</div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Designation</th><th>Day Visit</th><th>Overnight</th></tr></thead>
+        <tbody id="outstationRows"></tbody>
+      </table></div>
+    </div>
+  `;
+
+  designations = await api('/employees/designations');
+  const versions = await api('/policies/versions');
+  const versionSelect = document.getElementById('versionSelect');
+  versionSelect.innerHTML = versions.map((v) => `<option value="${v.id}" ${v.status === 'ACTIVE' ? 'selected' : ''}>${v.versionLabel} (${v.status})</option>`).join('');
+
+  async function loadRates() {
+    const versionId = versionSelect.value;
+    const rates = await api(`/policies/versions/${versionId}/rates`);
+    const find = (designationId, tier, travelType, visitType) => rates.find((r) => r.designationId === designationId && r.tier === tier && r.travelType === travelType && r.visitType === visitType);
+
+    document.getElementById('localRows').innerHTML = designations.map((d) => `
+      <tr>
+        <td>${d.label}</td>
+        ${TIERS.map((tier) => {
+          const r = find(d.id, tier, 'LOCAL', 'NA');
+          const configured = r && r.configured;
+          return `<td>
+            <input type="number" style="width:100px" value="${configured ? r.rate : ''}" placeholder="${configured ? '' : 'CONFIG REQUIRED'}"
+              onchange="saveRate('${versionId}','${d.id}','${tier}','LOCAL','NA', this.value)" />
+          </td>`;
+        }).join('')}
+      </tr>
+    `).join('');
+
+    document.getElementById('outstationRows').innerHTML = designations.map((d) => {
+      const day = find(d.id, 'TIER_1', 'OUTSTATION', 'DAY_VISIT');
+      const overnight = find(d.id, 'TIER_1', 'OUTSTATION', 'OVERNIGHT');
+      return `<tr>
+        <td>${d.label}</td>
+        <td><input type="number" style="width:100px" value="${day ? day.rate : ''}" onchange="saveRate('${versionId}','${d.id}','TIER_1','OUTSTATION','DAY_VISIT', this.value)" /></td>
+        <td><input type="number" style="width:100px" value="${overnight ? overnight.rate : ''}" onchange="saveRate('${versionId}','${d.id}','TIER_1','OUTSTATION','OVERNIGHT', this.value)" /></td>
+      </tr>`;
+    }).join('');
+  }
+
+  window.saveRate = async (versionId, designationId, tier, travelType, visitType, value) => {
+    try {
+      await api(`/policies/versions/${versionId}/rates`, { method: 'PUT', body: { designationId, tier, travelType, visitType, rate: value === '' ? null : Number(value) } });
+      toast('Rate saved', 'success');
+    } catch (err) { toast(err.message, 'error'); }
+  };
+
+  versionSelect.addEventListener('change', loadRates);
+  document.getElementById('activateBtn').addEventListener('click', async () => {
+    try {
+      await api(`/policies/versions/${versionSelect.value}/activate`, { method: 'POST' });
+      toast('Policy version activated', 'success');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+  document.getElementById('newVersionBtn').addEventListener('click', async () => {
+    const label = prompt('New policy version label (e.g. POLICY-2027-V1):');
+    if (!label) return;
+    const effectiveFrom = prompt('Effective from date (YYYY-MM-DD):');
+    if (!effectiveFrom) return;
+    try {
+      const created = await api('/policies/versions', { method: 'POST', body: { versionLabel: label, effectiveFrom } });
+      toast('Version created', 'success');
+      window.location.reload();
+    } catch (err) { toast(err.message, 'error'); }
+  });
+
+  await loadRates();
+}
+main().catch((e) => toast(e.message, 'error'));
+</script>
+</body>
+</html>

@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>New Expense — MYFITNESS - SALES TEAM Expense Management</title>
+<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+let claim = null;
+let cycle = null;
+let eligibleCycles = [];
+let cities = [];
+let designations = [];
+let employeeDesignationId = null;
+let previewDesignationId = null; // testing aid only — never sent with the actual item
+let previewTier = null; // testing aid only — overrides the city's real tier for the rate lookup preview
+let seenItemIds = null; // lets loadItems() tell a genuinely new row apart from a re-render, for the row-added entrance animation
+
+// Downloads the older-expenses template — same fetch+blob pattern used for every other
+// export in this app, since a plain <a href> can't carry the Authorization header the API
+// requires.
+async function downloadOlderExpenseTemplate() {
+  try {
+    const res = await fetch('/api/import/expense-claims/template', { headers: { Authorization: `Bearer ${getToken()}` } });
+    if (!res.ok) throw new Error('Could not download template');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Older_Expense_Claim_Template.xlsx';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function olderExpenseNoticeHtml(prominent) {
+  const intro = prominent
+    ? 'No expense month is currently open for direct entry.'
+    : 'Have an expense from further back?';
+  const body = `
+    <p class="text-muted">${intro} Direct entry only covers the current month and the ${MAX_BACKDATE_MONTHS} before it — for anything older, download the template below, fill it in, and send it to your Admin. They'll bulk-upload it as a draft claim for you.</p>
+    <button id="downloadTemplateBtn">Download Older-Expenses Template</button>
+  `;
+  return prominent
+    ? `<div class="empty-state"><h3>No open month for direct entry</h3>${body}</div>`
+    : `<div class="card mt-16"><div class="card-title">Older Expense?</div>${body}</div>`;
+}
+
+function cycleSwitcherHtml() {
+  if (eligibleCycles.length <= 1) return '';
+  return `
+    <div class="field" style="max-width:220px;margin-bottom:14px">
+      <label>Expense Month</label>
+      <select id="cycleSwitcher">${eligibleCycles.map((c) => `<option value="${c.id}" ${c.id === cycle.id ? 'selected' : ''}>${fmtCycleShort(c.label)}</option>`).join('')}</select>
+    </div>
+  `;
+}
+
+function bindSharedControls() {
+  const switcher = document.getElementById('cycleSwitcher');
+  if (switcher) switcher.addEventListener('change', (e) => { window.location.href = `/new-expense.html?cycleId=${e.target.value}`; });
+  const templateBtn = document.getElementById('downloadTemplateBtn');
+  if (templateBtn) templateBtn.addEventListener('click', downloadOlderExpenseTemplate);
+}
+
+async function main() {
+  const content = renderLayout('New Expense Claim');
+  if (!content) return;
+
+  const user = getCurrentUser();
+  cities = await api('/cities');
+  designations = await api('/employees/designations');
+
+  // Direct entry is limited to the current month and the 2 before it (see
+  // isCycleWithinDirectEntryWindow in js/api.js) — anything else routes through the
+  // template + Admin bulk-upload path instead. A user picks among the eligible cycles via
+  // ?cycleId=, defaulting to the most recent one.
+  const allCycles = await api('/cycles');
+  eligibleCycles = allCycles
+    .filter((c) => c.status !== 'CLOSED' && isCycleWithinDirectEntryWindow(c))
+    .sort((a, b) => (b.year - a.year) || (b.month - a.month));
+
+  const requestedCycleId = new URLSearchParams(window.location.search).get('cycleId');
+  cycle = eligibleCycles.find((c) => c.id === requestedCycleId) || eligibleCycles[0] || null;
+
+  if (!cycle) {
+    content.innerHTML = olderExpenseNoticeHtml(true);
+    bindSharedControls();
+    return;
+  }
+
+  const mine = await api('/claims/mine');
+  claim = mine.find((c) => c.cycleId === cycle.id && ['DRAFT', 'CORRECTION_REQUIRED'].includes(c.status));
+
+  if (!claim) {
+    const existingOther = mine.find((c) => c.cycleId === cycle.id);
+    if (existingOther) {
+      content.innerHTML = `
+        ${cycleSwitcherHtml()}
+        <div class="empty-state"><h3>Claim already submitted for ${fmtCycleShort(cycle.label)}</h3><p><a href="/claim-detail.html?id=${existingOther.id}">View claim ${existingOther.claimNumber}</a></p></div>
+        ${olderExpenseNoticeHtml(false)}
+      `;
+      bindSharedControls();
+      return;
+    }
+    claim = await api('/claims', { method: 'POST', body: { cycleId: cycle.id } });
+  }
+
+  renderForm(content, cycle, user);
+  bindSharedControls();
+  await loadItems();
+  previewDesignationId = employeeDesignationId;
+  const previewSelect = document.getElementById('f_previewDesignation');
+  previewSelect.value = employeeDesignationId;
+  previewSelect.addEventListener('change', (e) => {
+    previewDesignationId = e.target.value;
+    autoFillAllowance();
+  });
+  document.getElementById('f_previewTier').addEventListener('change', (e) => {
+    previewTier = e.target.value || null;
+    autoFillAllowance();
+  });
+  await setupCitySearch();
+}
+
+function cityOptions(selectedId) {
+  return cities.map((c) => `<option value="${c.id}" ${c.id === selectedId ? 'selected' : ''}>${c.name} (${c.tier.replace('TIER_', 'Tier ')})</option>`).join('');
+}
+
+function renderForm(content, cycle, user) {
+  content.innerHTML = `
+    ${cycleSwitcherHtml()}
+    <div class="card">
+      <div class="card-title">Employee Information</div>
+      <div class="grid cols-4">
+        <div><label>Employee</label><div>${user.employee.name} (${user.employee.employeeCode})</div></div>
+        <div><label>Designation</label><div>${user.employee.designation}</div></div>
+        <div><label>Base City</label><div>${user.employee.baseCity}</div></div>
+        <div><label>Claim ID</label><div>${claim.claimNumber}</div></div>
+      </div>
+      <div class="mt-16" style="border-top:1px solid var(--border);padding-top:14px">
+        <label>Preview policy rate as <span class="badge gray">testing only</span></label>
+        <div class="flex gap-8">
+          <select id="f_previewDesignation" style="max-width:220px">
+            ${designations.map((d) => `<option value="${d.id}">${d.label}</option>`).join('')}
+          </select>
+          <select id="f_previewTier" style="max-width:160px">
+            <option value="">Use city's actual tier</option>
+            <option value="TIER_1">Tier 1</option>
+            <option value="TIER_2">Tier 2</option>
+            <option value="TIER_3">Tier 3</option>
+          </select>
+        </div>
+        <p class="text-muted mt-8" style="font-size:12px">
+          Lets you check the auto-filled allowance for every designation × tier combination
+          without changing your actual employee record or needing a real city of each tier —
+          the claim you submit always uses your real designation (${user.employee.designation})
+          and the selected city's real tier, regardless of what's previewed here.
+        </p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Add Travel Day <span class="badge blue">${fmtCycleShort(cycle.label)}</span></div>
+      <form id="itemForm" class="grid cols-4">
+        <div class="field">
+          <label>Date</label>
+          <input type="date" id="f_date" required />
+          <div id="dayIndicator" class="mt-8" style="font-size:12px"></div>
+        </div>
+        <div class="field"><label>Day Type</label>
+          <select id="f_dayType">
+            <option value="WORK_DAY">Work Day</option>
+            <option value="WEEKLY_OFF">Weekly Off</option>
+            <option value="LEAVE">Leave</option>
+            <option value="ADMIN_DAY">Admin/Planning Day</option>
+            <option value="HOLIDAY">Holiday</option>
+          </select>
+        </div>
+        <div class="field"><label>Travel Type</label>
+          <select id="f_travelType">
+            <option value="NONE">None</option>
+            <option value="LOCAL">Local</option>
+            <option value="OUTSTATION">Outstation</option>
+          </select>
+        </div>
+        <div class="field"><label>Mode of Transport</label>
+          <select id="f_mode">
+            <option value="">—</option>
+            <option>Bike</option>
+            <option>Bus</option>
+            <option>Train</option>
+            <option>Car</option>
+            <option>Other</option>
+          </select>
+        </div>
+
+        <div class="field" id="fromCityFieldWrap">
+          <label>From City</label>
+          <select id="f_fromCitySelect"><option value="">—</option>${cityOptions()}</select>
+          <input id="f_fromCitySearch" placeholder="Search a city..." style="display:none" />
+          <input type="hidden" id="f_fromCity" />
+        </div>
+        <div class="field" id="toCityFieldWrap">
+          <label>To City</label>
+          <select id="f_toCitySelect"><option value="">—</option>${cityOptions()}</select>
+          <input id="f_toCitySearch" placeholder="Search a city..." style="display:none" />
+          <input type="hidden" id="f_toCity" />
+        </div>
+        <div class="field"><label>TC (calls)</label><input type="number" id="f_tc" min="0" /></div>
+        <div class="field">
+          <label>Claimed KM</label>
+          <input type="number" id="f_claimedKm" min="0" step="0.1" />
+          <div id="autoDistanceInfo" class="mt-8" style="font-size:12px;display:none"></div>
+        </div>
+
+        <div class="field"><label>Visit Type</label>
+          <select id="f_visitType">
+            <option value="NA">N/A (Local)</option>
+            <option value="DAY_VISIT">Day Visit</option>
+            <option value="OVERNIGHT">Overnight</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Booking Source</label>
+          <select id="f_bookingSource">
+            <option value="TRAVEL_DESK">Travel Desk</option>
+            <option value="SELF_BOOKED">Self Booked</option>
+          </select>
+          <div id="nsmStatus" class="mt-8" style="display:none;font-size:12.5px"></div>
+        </div>
+        <div class="field"><label>Business Purpose</label>
+          <select id="f_purpose">
+            <option value="">—</option>
+            <option>Retailer Visit</option>
+            <option>Distributor Meeting</option>
+            <option>Market Visit</option>
+            <option>Sales Review</option>
+            <option>Territory Coverage</option>
+            <option>Training</option>
+            <option>Home to Office Commute</option>
+            <option>Other Business Activity</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>Claimed Daily Allowance (₹)</label>
+          <input type="number" id="f_allowance" min="0" step="1" value="0" />
+          <div id="allowanceInfo" class="mt-8" style="font-size:12px;display:none"></div>
+        </div>
+        <div class="field">
+          <label>Actuals — Bus/Misc (₹)</label>
+          <input type="number" id="f_actuals" min="0" step="1" value="0" />
+          <div id="actualsFileWrap" class="mt-8" style="display:none">
+            <input type="file" id="f_actualsFile" accept=".pdf,.jpg,.jpeg,.png,.webp" />
+            <div class="text-muted" style="font-size:11.5px;margin-top:4px">Bill/receipt required for any actuals amount claimed.</div>
+          </div>
+        </div>
+        <div class="field"><label>Remarks</label><input id="f_remarks" /></div>
+        <div class="field" style="align-self:end"><button type="submit" class="primary">Add Day</button></div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Claim Line Items <span id="totalClaim" class="badge blue"></span></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Date</th><th>Day Type</th><th>Travel</th><th>Route</th><th>TC</th><th>KM</th><th>Allowance</th><th>Actuals</th><th>Total</th><th></th></tr></thead>
+          <tbody id="itemRows"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Supporting Documents</div>
+      <input type="file" id="fileInput" accept=".pdf,.jpg,.jpeg,.png,.webp" />
+      <button id="uploadBtn" class="mt-8">Upload Document</button>
+      <div id="docList" class="mt-16"></div>
+    </div>
+
+    <div class="flex between mt-16">
+      <a href="/my-expenses.html"><button>Cancel / Save as Draft</button></a>
+      <button class="primary" id="submitClaimBtn">Submit Claim for Review</button>
+    </div>
+
+    ${olderExpenseNoticeHtml(false)}
+
+    <div id="nsmModalRoot"></div>
+  `;
+
+  document.getElementById('itemForm').addEventListener('submit', addItem);
+  document.getElementById('uploadBtn').addEventListener('click', uploadDoc);
+  document.getElementById('submitClaimBtn').addEventListener('click', submitClaim);
+  document.getElementById('f_bookingSource').addEventListener('change', onBookingSourceChange);
+  document.getElementById('f_date').addEventListener('change', () => { updateDayIndicator(); autoFillAllowance(); });
+  document.getElementById('f_dayType').addEventListener('change', autoFillAllowance);
+  document.getElementById('f_travelType').addEventListener('change', autoFillAllowance);
+  document.getElementById('f_visitType').addEventListener('change', autoFillAllowance);
+  document.getElementById('f_actuals').addEventListener('input', (e) => {
+    document.getElementById('actualsFileWrap').style.display = Number(e.target.value || 0) > 0 ? 'block' : 'none';
+  });
+
+  // Fallback path (no Google Maps key configured): the plain dropdown just mirrors its
+  // value into the same hidden field the map-search path would populate, so addItem()
+  // never needs to know which mode produced the city id.
+  document.getElementById('f_fromCitySelect').addEventListener('change', (e) => {
+    document.getElementById('f_fromCity').value = e.target.value;
+    checkAutoDistance();
+    autoFillAllowance();
+  });
+  document.getElementById('f_toCitySelect').addEventListener('change', (e) => {
+    document.getElementById('f_toCity').value = e.target.value;
+    checkAutoDistance();
+    autoFillAllowance();
+  });
+}
+
+// Auto-fills Claimed Daily Allowance the moment enough is known to resolve a policy rate:
+// the employee's own (fixed) designation, the destination city's tier, and Local/
+// Outstation + Day/Overnight. Never blocks manual entry — it's a starting point the
+// employee can still adjust, exactly like the auto-distance "use this" convenience above,
+// just applied directly since there's no ambiguity to confirm here.
+//
+// Travel Type and To City changes both trigger this, sometimes within the same tick (e.g.
+// switching to Outstation right before picking the destination) — a `seq` guard makes
+// sure only the LATEST call is allowed to write the DOM, so a slower, now-stale request
+// (fired before the city was set) can never overwrite a faster, correct one.
+let allowanceRequestSeq = 0;
+async function autoFillAllowance() {
+  const seq = ++allowanceRequestSeq;
+  const infoEl = document.getElementById('allowanceInfo');
+  const dayType = document.getElementById('f_dayType').value;
+  const travelType = document.getElementById('f_travelType').value;
+
+  if (dayType !== 'WORK_DAY' || travelType === 'NONE') {
+    // Neither a non-work day nor "no travel" is ever eligible for an allowance (matches
+    // the ADMIN-002 validation rule) — clear whatever the auto-fill left behind rather
+    // than leaving a stale amount that would trip that same warning on submit.
+    document.getElementById('f_allowance').value = 0;
+    infoEl.style.display = 'none';
+    return;
+  }
+
+  const date = document.getElementById('f_date').value;
+  const cityId = document.getElementById('f_toCity').value || document.getElementById('f_fromCity').value;
+  const designationId = previewDesignationId || employeeDesignationId;
+  if (!date || !designationId || (!cityId && !previewTier)) {
+    // Without a tier override, we still need a real city to know which tier applies.
+    infoEl.style.display = 'none';
+    return;
+  }
+
+  let tier = previewTier;
+  if (!tier) {
+    const city = cities.find((c) => c.id === cityId) || (await api(`/cities`)).find((c) => c.id === cityId);
+    if (!city || seq !== allowanceRequestSeq) return;
+    tier = city.tier;
+  }
+
+  const params = new URLSearchParams({ date, designationId, tier, travelType });
+  if (travelType === 'OUTSTATION') {
+    params.set('visitType', document.getElementById('f_visitType').value === 'OVERNIGHT' ? 'OVERNIGHT' : 'DAY_VISIT');
+  }
+
+  const result = await api(`/policies/rate?${params}`);
+  if (seq !== allowanceRequestSeq) return; // a newer call has since started — this result is stale
+
+  const designationLabel = designations.find((d) => d.id === designationId)?.label || '';
+  const previewBits = [];
+  if (designationId !== employeeDesignationId) previewBits.push(designationLabel);
+  if (previewTier) previewBits.push(previewTier.replace('TIER_', 'Tier '));
+  const previewNote = previewBits.length ? ` <span class="badge orange">previewing ${previewBits.join(', ')}</span>` : '';
+
+  infoEl.style.display = 'block';
+  if (result.configured && result.rate !== null) {
+    document.getElementById('f_allowance').value = result.rate;
+    infoEl.innerHTML = `<span class="badge green">Auto-filled: ${result.policyVersionLabel}, ${tier.replace('TIER_', 'Tier ')}</span>${previewNote}`;
+  } else {
+    infoEl.innerHTML = `<span class="badge red">POLICY CONFIGURATION REQUIRED for this designation/tier/travel type — enter manually; flag Admin to set the rate.</span>${previewNote}`;
+  }
+}
+
+// Live map search for From/To City (user request: "incorporate google map... auto
+// distance calculate"). Requires a real Google Maps API key with Places + Distance Matrix
+// enabled — with none configured, this quietly leaves the plain dropdown in place instead
+// of showing a broken search box.
+async function setupCitySearch() {
+  let googleMapsApiKey = null;
+  try {
+    googleMapsApiKey = (await api('/config')).googleMapsApiKey;
+  } catch {
+    return; // config lookup failing should never block the plain dropdown from working
+  }
+  if (!googleMapsApiKey) return;
+
+  try {
+    await loadGoogleMapsScript(googleMapsApiKey);
+  } catch {
+    toast('Could not load Google Maps — using the city list instead.', 'error');
+    return;
+  }
+
+  document.getElementById('f_fromCitySelect').style.display = 'none';
+  document.getElementById('f_toCitySelect').style.display = 'none';
+  document.getElementById('f_fromCitySearch').style.display = 'block';
+  document.getElementById('f_toCitySearch').style.display = 'block';
+
+  const options = { types: ['(cities)'], componentRestrictions: { country: 'in' } };
+  const fromAutocomplete = new google.maps.places.Autocomplete(document.getElementById('f_fromCitySearch'), options);
+  const toAutocomplete = new google.maps.places.Autocomplete(document.getElementById('f_toCitySearch'), options);
+  fromAutocomplete.addListener('place_changed', () => handlePlaceSelected(fromAutocomplete, 'f_fromCity'));
+  toAutocomplete.addListener('place_changed', () => handlePlaceSelected(toAutocomplete, 'f_toCity'));
+}
+
+function loadGoogleMapsScript(apiKey) {
+  return new Promise((resolve, reject) => {
+    if (window.google && window.google.maps && window.google.maps.places) return resolve();
+    const script = document.createElement('script');
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=places`;
+    script.async = true;
+    script.onload = resolve;
+    script.onerror = reject;
+    document.head.appendChild(script);
+  });
+}
+
+async function handlePlaceSelected(autocomplete, hiddenFieldId) {
+  const place = autocomplete.getPlace();
+  if (!place || !place.geometry) return;
+
+  // Prefer the "locality" component (the actual city/town) over the full formatted
+  // address, which usually also carries the state/country and would never match an
+  // existing City Master row by name.
+  const localityComponent = (place.address_components || []).find((c) => c.types.includes('locality'));
+  const cityName = localityComponent ? localityComponent.long_name : place.name;
+  const stateComponent = (place.address_components || []).find((c) => c.types.includes('administrative_area_level_1'));
+
+  try {
+    const city = await api('/cities/resolve', {
+      method: 'POST',
+      body: {
+        name: cityName,
+        latitude: place.geometry.location.lat(),
+        longitude: place.geometry.location.lng(),
+        state: stateComponent ? stateComponent.long_name : null,
+      },
+    });
+    document.getElementById(hiddenFieldId).value = city.id;
+    if (!cities.some((c) => c.id === city.id)) cities.push(city);
+    toast(`${city.name} set (${city.tier.replace('TIER_', 'Tier ')})`, 'success');
+    await checkAutoDistance();
+    await autoFillAllowance();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+// Once both From and To resolve to a real City Master row, ask the same distance engine
+// the validation pass will use later (spec §32-35) — never a client-side estimate.
+async function checkAutoDistance() {
+  const fromCityId = document.getElementById('f_fromCity').value;
+  const toCityId = document.getElementById('f_toCity').value;
+  const infoEl = document.getElementById('autoDistanceInfo');
+  if (!fromCityId || !toCityId || fromCityId === toCityId) {
+    infoEl.style.display = 'none';
+    return;
+  }
+
+  const result = await api(`/cities/distance?fromCityId=${fromCityId}&toCityId=${toCityId}`);
+  infoEl.style.display = 'block';
+  if (result.status === 'VERIFIED') {
+    infoEl.innerHTML = `<span class="badge green">Auto-calculated: ${result.distanceKm.toFixed(1)} km (${result.provider})</span> <a href="#" id="useAutoDistance">use this</a>`;
+    document.getElementById('useAutoDistance').addEventListener('click', (e) => {
+      e.preventDefault();
+      document.getElementById('f_claimedKm').value = result.distanceKm.toFixed(1);
+    });
+  } else {
+    infoEl.innerHTML = `<span class="badge yellow">Distance not verified</span> — enter Claimed KM manually.`;
+  }
+}
+
+// Sundays are the standing weekly-off day — flag it the moment a date is picked so a
+// WORK_DAY entry on a Sunday gets a second look before it's even added, not just after.
+function updateDayIndicator() {
+  const dateVal = document.getElementById('f_date').value;
+  const el = document.getElementById('dayIndicator');
+  if (!dateVal) { el.innerHTML = ''; return; }
+  el.innerHTML = isSunday(dateVal)
+    ? `<span class="badge red">${dayAbbrev(dateVal)} — Sunday, normally Weekly Off</span>`
+    : `<span class="badge gray">${dayAbbrev(dateVal)}</span>`;
+}
+
+// Self-booked outstation travel needs prior NSM approval (spec §38) — rather than a
+// free-text reference field sitting in the form at all times, selecting "Self Booked"
+// opens a focused prompt for the actual approval email so it's attached at the moment
+// it's relevant, not typed in as an easily-fabricated reference number.
+let pendingNsmFile = null;
+
+function onBookingSourceChange(e) {
+  if (e.target.value === 'SELF_BOOKED') {
+    openNsmApprovalModal();
+  } else {
+    pendingNsmFile = null;
+    updateNsmStatus();
+  }
+}
+
+function updateNsmStatus() {
+  const el = document.getElementById('nsmStatus');
+  if (pendingNsmFile) {
+    el.style.display = 'block';
+    el.innerHTML = `<span class="badge green">Approval attached</span> ${pendingNsmFile.name} — <a href="#" id="nsmChangeLink">change</a>`;
+    document.getElementById('nsmChangeLink').addEventListener('click', (ev) => { ev.preventDefault(); openNsmApprovalModal(); });
+  } else if (document.getElementById('f_bookingSource').value === 'SELF_BOOKED') {
+    el.style.display = 'block';
+    el.innerHTML = `<span class="badge orange">Approval required</span> <a href="#" id="nsmAttachLink">attach NSM approval</a>`;
+    document.getElementById('nsmAttachLink').addEventListener('click', (ev) => { ev.preventDefault(); openNsmApprovalModal(); });
+  } else {
+    el.style.display = 'none';
+  }
+}
+
+function openNsmApprovalModal() {
+  const root = document.getElementById('nsmModalRoot');
+  root.innerHTML = `
+    <div class="modal-backdrop">
+      <div class="modal">
+        <h3>NSM Approval Required</h3>
+        <p class="text-muted" style="margin-bottom:14px">
+          Policy requires your NSM's prior written approval for self-booked outstation
+          travel. Attach the approval email below to continue.
+        </p>
+        <div class="field"><label>Approval Email (PDF or JPG)</label><input type="file" id="nsm_modal_file" accept=".pdf,.jpg,.jpeg,.png" /></div>
+        <div class="modal-actions">
+          <button id="nsm_modal_cancel">Use Travel Desk instead</button>
+          <button class="primary" id="nsm_modal_confirm">Attach &amp; Continue</button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.getElementById('nsm_modal_cancel').addEventListener('click', () => {
+    document.getElementById('f_bookingSource').value = 'TRAVEL_DESK';
+    pendingNsmFile = null;
+    updateNsmStatus();
+    root.innerHTML = '';
+  });
+  document.getElementById('nsm_modal_confirm').addEventListener('click', () => {
+    const file = document.getElementById('nsm_modal_file').files[0];
+    if (!file) return toast('Attach the approval email to continue', 'error');
+    pendingNsmFile = file;
+    updateNsmStatus();
+    root.innerHTML = '';
+    toast('NSM approval attached', 'success');
+  });
+}
+
+async function addItem(e) {
+  e.preventDefault();
+  const bookingSource = document.getElementById('f_bookingSource').value;
+  if (bookingSource === 'SELF_BOOKED' && !pendingNsmFile) {
+    return toast('Attach the NSM approval email before adding a self-booked day', 'error');
+  }
+
+  const actualsAmountEntered = Number(document.getElementById('f_actuals').value || 0);
+  const actualsFile = document.getElementById('f_actualsFile').files[0] || null;
+  if (actualsAmountEntered > 0 && !actualsFile) {
+    return toast('Attach a bill/receipt before adding a day with actuals claimed', 'error');
+  }
+
+  const body = {
+    date: document.getElementById('f_date').value,
+    dayType: document.getElementById('f_dayType').value,
+    travelType: document.getElementById('f_travelType').value,
+    modeOfTransport: document.getElementById('f_mode').value,
+    fromCityId: document.getElementById('f_fromCity').value || null,
+    toCityId: document.getElementById('f_toCity').value || null,
+    tc: document.getElementById('f_tc').value ? Number(document.getElementById('f_tc').value) : null,
+    claimedKm: document.getElementById('f_claimedKm').value ? Number(document.getElementById('f_claimedKm').value) : null,
+    visitType: document.getElementById('f_visitType').value,
+    bookingSource,
+    businessPurpose: document.getElementById('f_purpose').value || null,
+    claimedAllowance: Number(document.getElementById('f_allowance').value || 0),
+    actualsAmount: Number(document.getElementById('f_actuals').value || 0),
+    remarks: document.getElementById('f_remarks').value || null,
+  };
+  if (!body.date) return toast('Date is required', 'error');
+
+  const nsmFile = pendingNsmFile;
+  try {
+    const item = await api(`/claims/${claim.id}/items`, { method: 'POST', body });
+    if (nsmFile) {
+      const form = new FormData();
+      form.append('file', nsmFile);
+      form.append('category', 'NSM_APPROVAL');
+      form.append('itemId', item.id);
+      await api(`/documents/${claim.id}`, { method: 'POST', body: form, isForm: true });
+    }
+    if (actualsFile) {
+      const form = new FormData();
+      form.append('file', actualsFile);
+      form.append('category', 'BILL');
+      form.append('itemId', item.id);
+      await api(`/documents/${claim.id}`, { method: 'POST', body: form, isForm: true });
+    }
+    e.target.reset();
+    document.getElementById('f_visitType').value = 'NA';
+    document.getElementById('autoDistanceInfo').style.display = 'none';
+    document.getElementById('allowanceInfo').style.display = 'none';
+    document.getElementById('actualsFileWrap').style.display = 'none';
+    pendingNsmFile = null;
+    updateNsmStatus();
+    await loadItems();
+    toast([nsmFile && 'NSM approval', actualsFile && 'bill'].filter(Boolean).length ? 'Day added with attachment(s)' : 'Day added to claim', 'success');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function loadItems() {
+  const fresh = await api(`/claims/${claim.id}`);
+  if (!employeeDesignationId) employeeDesignationId = fresh.employee.designationId;
+  const rows = document.getElementById('itemRows');
+  const total = fresh.items.reduce((s, i) => s + Number(i.totalDailyClaim), 0);
+  document.getElementById('totalClaim').textContent = `Total: ${fmtMoney(total)}`;
+  // seenItemIds starts null (not an empty Set) on first load specifically so the whole
+  // table doesn't play the "just added" flash for every pre-existing row on first paint —
+  // only rows that appear after a genuine add/delete round-trip get the animation.
+  const isFirstLoad = seenItemIds === null;
+  rows.innerHTML = fresh.items.map((i) => `
+    <tr class="${isSunday(i.date) ? 'sunday-row' : ''} ${!isFirstLoad && !seenItemIds.has(i.id) ? 'row-added' : ''}">
+      <td>${fmtDate(i.date)} – ${isSunday(i.date) ? `<span class="badge red">${dayAbbrev(i.date)}</span>` : dayAbbrev(i.date)}</td>
+      <td>${i.dayType.replace('_', ' ')}</td>
+      <td>${i.travelType}</td>
+      <td>${i.fromCity ? i.fromCity.name : ''}${i.toCity && i.toCity.id !== i.fromCityId ? ' → ' + i.toCity.name : ''}</td>
+      <td>${i.tc ?? '—'}</td>
+      <td>${i.claimedKm ?? '—'}</td>
+      <td>${fmtMoney(i.claimedAllowance)}</td>
+      <td>${fmtMoney(i.actualsAmount)}</td>
+      <td>${fmtMoney(i.totalDailyClaim)}</td>
+      <td><button class="small danger" onclick="deleteItem('${i.id}')">Remove</button></td>
+    </tr>
+  `).join('');
+  seenItemIds = new Set(fresh.items.map((i) => i.id));
+
+  const docList = document.getElementById('docList');
+  docList.innerHTML = fresh.documents.map((d) => `<div class="flex gap-8 mt-8"><span class="badge gray">${d.category}</span> ${d.fileName} <span class="text-muted">(${(d.sizeBytes / 1024).toFixed(0)} KB)</span></div>`).join('') || '<div class="text-muted">No documents uploaded yet.</div>';
+}
+
+async function deleteItem(itemId) {
+  try {
+    await fetch(`/api/claims/${claim.id}/items/${itemId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${getToken()}` } });
+    await loadItems();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function uploadDoc() {
+  const input = document.getElementById('fileInput');
+  if (!input.files.length) return toast('Choose a file first', 'error');
+  const form = new FormData();
+  form.append('file', input.files[0]);
+  try {
+    await api(`/documents/${claim.id}`, { method: 'POST', body: form, isForm: true });
+    input.value = '';
+    await loadItems();
+    toast('Document uploaded', 'success');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function submitClaim() {
+  if (!confirm('Submit this claim for ASM review? You will not be able to edit it unless it is returned for correction.')) return;
+  try {
+    await api(`/claims/${claim.id}/submit`, { method: 'POST' });
+    toast('Claim submitted for review', 'success');
+    window.location.href = `/claim-detail.html?id=${claim.id}`;
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+main().catch((e) => toast(e.message, 'error'));
+</script>
+</body>
+</html>

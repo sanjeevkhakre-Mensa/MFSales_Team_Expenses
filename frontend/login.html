@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Sign in — MYFITNESS - SALES TEAM Expense Management</title>
+<link rel="stylesheet" href="/css/app.css" />
+<style>
+  body { display: flex; align-items: center; justify-content: center; min-height: 100vh; background: linear-gradient(135deg, var(--lavender), var(--teal)); }
+  .login-card { width: 380px; background: var(--surface); border-radius: var(--radius); padding: 32px; box-shadow: var(--shadow-md); }
+  .login-card h1 { font-size: 18px; margin-bottom: 2px; }
+  .login-card .sub { color: var(--text-muted); font-size: 13px; margin-bottom: 24px; }
+  .login-card button.primary { width: 100%; justify-content: center; padding: 10px; margin-top: 6px; }
+  .error-box { background: var(--red-bg); color: var(--red); padding: 8px 12px; border-radius: 8px; font-size: 12.5px; margin-bottom: 12px; display: none; }
+  .hint { margin-top: 18px; font-size: 11.5px; color: var(--text-muted); text-align: center; }
+  #themeToggleBtn { position: fixed; top: 22px; right: 22px; }
+</style>
+</head>
+<body>
+  <button class="icon-btn" id="themeToggleBtn" title="Toggle dark mode"></button>
+  <div class="login-card">
+    <h1>MYFITNESS - SALES TEAM Expense Management</h1>
+    <div class="sub">Sign in to continue</div>
+    <div class="error-box" id="errorBox"></div>
+    <form id="loginForm">
+      <div class="field">
+        <label>Work email</label>
+        <input type="email" id="email" required autocomplete="username" />
+      </div>
+      <div class="field">
+        <label>Password</label>
+        <input type="password" id="password" required autocomplete="current-password" />
+      </div>
+      <button type="submit" class="primary" id="submitBtn">Sign in</button>
+    </form>
+    <div class="hint">Demo accounts use password <code>Passw0rd!123</code></div>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script>
+    updateThemeToggleIcon();
+    document.getElementById('themeToggleBtn').addEventListener('click', toggleTheme);
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errorBox = document.getElementById('errorBox');
+      errorBox.style.display = 'none';
+      const submitBtn = document.getElementById('submitBtn');
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Signing in…';
+      try {
+        const email = document.getElementById('email').value.trim();
+        const password = document.getElementById('password').value;
+        const data = await api('/auth/login', { method: 'POST', body: { email, password } });
+        setSession(data.token, data.user);
+        window.location.href = '/dashboard.html';
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.style.display = 'block';
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Sign in';
+      }
+    });
+
+    if (getToken()) window.location.href = '/dashboard.html';
+  </script>
+</body>
+</html>

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Review Queue — MYFITNESS - SALES TEAM Expense Management</title>
+<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+const STAGE_LABEL = { SM: 'ASM Review Queue', RSM: 'RSM Review Queue', NSM: 'NSM Review Queue', CENTRAL: 'Central Validation Queue' };
+
+async function main() {
+  const stage = new URLSearchParams(window.location.search).get('stage') || 'SM';
+  const content = renderLayout(STAGE_LABEL[stage] || 'Review Queue');
+  if (!content) return;
+
+  content.innerHTML = `
+    <div class="flex between mb-8">
+      <div class="text-muted" id="queueCountLabel" style="font-weight:700"></div>
+    </div>
+    <div class="filters-bar">
+      <div class="field"><label>Search</label><input id="search" placeholder="Claim ID or employee name" /></div>
+      <button id="searchBtn">Search</button>
+    </div>
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Claim ID</th><th>Employee</th><th>Designation</th><th>Cycle</th><th class="num">Original Claim</th><th class="num">Total Deduction</th><th>Waiting</th><th></th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div id="emptyState" style="display:none" class="empty-state">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="margin:0 auto 10px;color:var(--text-faint)"><path d="M4 12l5 5L20 6"/></svg>
+        <h3>Queue is empty</h3>
+        <p>Nothing is currently pending your review at this stage.</p>
+      </div>
+    </div>
+  `;
+
+  // How long a claim has been waiting on a reviewer is the one thing a queue should
+  // surface at a glance — it's what decides who gets looked at first.
+  function waitingLabel(submittedAt) {
+    if (!submittedAt) return '—';
+    const days = Math.floor((Date.now() - new Date(submittedAt).getTime()) / 86400000);
+    if (days <= 0) return 'Today';
+    return `${days} day${days === 1 ? '' : 's'}`;
+  }
+
+  async function load() {
+    const search = document.getElementById('search').value;
+    const data = await api(`/claims?stage=${stage}${search ? `&search=${encodeURIComponent(search)}` : ''}`);
+    const rows = document.getElementById('rows');
+    document.getElementById('emptyState').style.display = data.rows.length ? 'none' : 'block';
+    document.getElementById('queueCountLabel').textContent = data.total
+      ? `${data.total.toLocaleString('en-IN')} claim${data.total === 1 ? '' : 's'} pending${data.total > data.rows.length ? ` (showing first ${data.rows.length})` : ''}`
+      : '';
+    // Oldest-submitted-first — whoever has been waiting longest should surface first,
+    // the way any support/ticket queue would order itself.
+    const sorted = [...data.rows].sort((a, b) => new Date(a.submittedAt) - new Date(b.submittedAt));
+    rows.innerHTML = sorted.map((c) => `
+      <tr>
+        <td><a href="/claim-detail.html?id=${c.id}">${c.claimNumber}</a></td>
+        <td>${c.employee.name} (${c.employee.employeeCode})</td>
+        <td>${c.employee.designation.label}</td>
+        <td>${fmtCycleShort(c.cycle.label)}</td>
+        <td class="num">${fmtMoney(c.originalClaimAmount)}</td>
+        <td class="num">${fmtMoney(c.totalDeduction)}</td>
+        <td>${waitingLabel(c.submittedAt)}${c.isLateSubmission ? ' <span class="badge red">LATE</span>' : ''}</td>
+        <td><a href="/claim-detail.html?id=${c.id}"><button class="small primary">Review</button></a></td>
+      </tr>
+    `).join('');
+  }
+
+  document.getElementById('searchBtn').addEventListener('click', load);
+  await load();
+}
+main().catch((e) => toast(e.message, 'error'));
+</script>
+</body>
+</html>

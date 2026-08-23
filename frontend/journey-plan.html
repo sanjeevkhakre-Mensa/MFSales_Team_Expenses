@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Journey Plan — MYFITNESS - SALES TEAM Expense Management</title>
+<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+let cities = [];
+
+async function main() {
+  const content = renderLayout('Monthly Journey Plan');
+  if (!content) return;
+
+  content.innerHTML = `
+    <p class="text-muted mb-8">
+      Plan your field visits ahead of the month. Actual submitted claims are automatically
+      compared against this plan — a missed or different-city day is flagged for review,
+      not auto-rejected.
+    </p>
+    <div class="card">
+      <div class="card-title">Add Planned Visit</div>
+      <form id="planForm" class="grid cols-4">
+        <div class="field"><label>Cycle</label><select id="cycleId"></select></div>
+        <div class="field"><label>Date</label><input type="date" id="plannedDate" required /></div>
+        <div class="field"><label>Planned City</label><select id="plannedCityId"></select></div>
+        <div class="field"><label>Business Purpose</label><input id="purpose" placeholder="Retailer Visit, Distributor Meeting…" /></div>
+        <div class="field" style="align-self:end"><button type="submit" class="primary">Add to Plan</button></div>
+      </form>
+    </div>
+    <div class="card">
+      <div class="card-title">Planned Visits</div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Date</th><th>City</th><th>Business Purpose</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+      <div id="emptyState" style="display:none" class="empty-state">No planned visits yet for this cycle.</div>
+    </div>
+  `;
+
+  cities = await api('/cities');
+  document.getElementById('plannedCityId').innerHTML = cities.map((c) => `<option value="${c.id}">${c.name}</option>`).join('');
+
+  const cycles = await api('/cycles');
+  const cycleSelect = document.getElementById('cycleId');
+  cycleSelect.innerHTML = cycles.map((c) => `<option value="${c.id}">${fmtCycleShort(c.label)}</option>`).join('');
+  cycleSelect.addEventListener('change', load);
+
+  async function load() {
+    const plans = await api(`/journey-plans?cycleId=${cycleSelect.value}`);
+    document.getElementById('emptyState').style.display = plans.length ? 'none' : 'block';
+    document.getElementById('rows').innerHTML = plans.map((p) => `
+      <tr>
+        <td>${fmtDate(p.plannedDate)}</td>
+        <td>${p.plannedCity.name}</td>
+        <td>${p.businessPurpose || '—'}</td>
+        <td><button class="small danger" onclick="removePlan('${p.id}')">Remove</button></td>
+      </tr>
+    `).join('');
+  }
+
+  document.getElementById('planForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/journey-plans', {
+        method: 'POST',
+        body: {
+          cycleId: cycleSelect.value,
+          plannedDate: document.getElementById('plannedDate').value,
+          plannedCityId: document.getElementById('plannedCityId').value,
+          businessPurpose: document.getElementById('purpose').value || null,
+        },
+      });
+      document.getElementById('plannedDate').value = '';
+      document.getElementById('purpose').value = '';
+      toast('Added to journey plan', 'success');
+      await load();
+    } catch (err) { toast(err.message, 'error'); }
+  });
+
+  window.removePlan = async (id) => {
+    await api(`/journey-plans/${id}`, { method: 'DELETE' });
+    await load();
+  };
+
+  await load();
+}
+main().catch((e) => toast(e.message, 'error'));
+</script>
+</body>
+</html>

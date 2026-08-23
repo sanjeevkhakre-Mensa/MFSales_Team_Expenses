@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Bulk Import — MYFITNESS - SALES TEAM Expense Management</title>
+<link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+let selectedFile = null;
+
+async function main() {
+  const content = renderLayout('Bulk Import (Optional)');
+  if (!content) return;
+
+  content.innerHTML = `
+    <div class="card">
+      <div class="card-title">Import Expense Claims from Excel</div>
+      <p class="text-muted mb-8">
+        Upload a workbook in the standard one-sheet-per-employee travel claim format.
+        Nothing is written to the database until you review the preview below and click
+        Commit — every row is checked against Employee Master and City Master first.
+        This is also the path for expenses older than the direct-entry window (current
+        month + 2 before it) — a Sales User downloads the same template from their New
+        Expense page, fills it in, and sends it to you to import here.
+      </p>
+      <div class="grid cols-3">
+        <div class="field"><label>Target Expense Cycle</label><select id="cycleId"></select></div>
+        <div class="field"><label>Workbook (.xlsx)</label><input type="file" id="fileInput" accept=".xlsx" /></div>
+        <div class="field" style="align-self:end"><button class="primary" id="previewBtn">Preview</button></div>
+      </div>
+      <button id="downloadTemplateBtn" class="mt-8">Download Blank Template</button>
+    </div>
+
+    <div class="card" id="previewCard" style="display:none">
+      <div class="card-title">
+        Preview Results <span id="previewSummary" class="badge blue"></span>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Sheet</th><th>Employee</th><th>Code</th><th>Days Found</th><th>Status</th><th>Issues</th></tr></thead>
+        <tbody id="previewRows"></tbody>
+      </table></div>
+      <button class="primary mt-16" id="commitBtn">Commit Import (valid sheets only)</button>
+    </div>
+
+    <div class="card" id="resultCard" style="display:none">
+      <div class="card-title">Import Result</div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Sheet</th><th>Employee</th><th>Result</th><th>Detail</th></tr></thead>
+        <tbody id="resultRows"></tbody>
+      </table></div>
+    </div>
+  `;
+
+  const cycles = await api('/cycles');
+  const cycleSelect = document.getElementById('cycleId');
+  cycles.forEach((c) => cycleSelect.insertAdjacentHTML('beforeend', `<option value="${c.id}">${fmtCycleShort(c.label)}</option>`));
+
+  document.getElementById('fileInput').addEventListener('change', (e) => (selectedFile = e.target.files[0]));
+
+  document.getElementById('downloadTemplateBtn').addEventListener('click', async () => {
+    try {
+      const res = await fetch('/api/import/expense-claims/template', { headers: { Authorization: `Bearer ${getToken()}` } });
+      if (!res.ok) throw new Error('Could not download template');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Older_Expense_Claim_Template.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) { toast(err.message, 'error'); }
+  });
+
+  document.getElementById('previewBtn').addEventListener('click', async () => {
+    if (!selectedFile) return toast('Choose a workbook first', 'error');
+    const form = new FormData();
+    form.append('file', selectedFile);
+    try {
+      const data = await api('/import/expense-claims/preview', { method: 'POST', body: form, isForm: true });
+      document.getElementById('previewCard').style.display = 'block';
+      document.getElementById('previewSummary').textContent = `${data.importableSheets} of ${data.totalSheets} sheets importable`;
+      document.getElementById('previewRows').innerHTML = data.sheets.map((s) => `
+        <tr>
+          <td>${s.sheetName}</td><td>${s.employeeName}</td><td>${s.employeeCode}</td><td>${s.itemCount}</td>
+          <td>${s.importable && s.itemErrorCount === 0 ? '<span class="badge green">Ready</span>' : '<span class="badge red">Blocked</span>'}</td>
+          <td>${[...s.errors, s.itemErrorCount ? `${s.itemErrorCount} row(s) with unmapped cities` : null].filter(Boolean).join('; ') || '—'}</td>
+        </tr>
+      `).join('');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+
+  document.getElementById('commitBtn').addEventListener('click', async () => {
+    if (!confirm('Commit import? Valid sheets will be created as DRAFT claims for review.')) return;
+    const form = new FormData();
+    form.append('file', selectedFile);
+    form.append('cycleId', cycleSelect.value);
+    try {
+      const data = await api('/import/expense-claims/commit', { method: 'POST', body: form, isForm: true });
+      document.getElementById('resultCard').style.display = 'block';
+      document.getElementById('resultRows').innerHTML = data.results.map((r) => `
+        <tr>
+          <td>${r.sheetName}</td><td>${r.employeeName}</td>
+          <td>${r.imported ? '<span class="badge green">Imported</span>' : '<span class="badge gray">Skipped</span>'}</td>
+          <td>${r.imported ? `Claim ${r.claimNumber}` : r.skipReason}</td>
+        </tr>
+      `).join('');
+      toast(`Imported ${data.imported}, skipped ${data.skipped}`, 'success');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+}
+main().catch((e) => toast(e.message, 'error'));
+</script>
+</body>
+</html>
