@@ -59,7 +59,9 @@
   --radius-sm: 13px;
   --shadow-sm: 0 1px 2px rgba(30, 30, 60, 0.04), 0 2px 10px rgba(30, 30, 60, 0.05);
   --shadow-md: 0 16px 36px -14px rgba(30, 30, 60, 0.16), 0 4px 10px rgba(30, 30, 60, 0.05);
-  --shadow-focus: 0 0 0 3.5px rgba(79, 95, 214, 0.16);
+  /* Blue to match the brand accent used for every other hover/focus cue in the app, not the
+     older indigo --primary — see the button/input/link hover rules below. */
+  --shadow-focus: 0 0 0 3.5px rgba(0, 174, 239, 0.2);
   --ease: cubic-bezier(.22, 1, .36, 1);
   font-family: "Plus Jakarta Sans", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
@@ -156,7 +158,8 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-size: 14px; -webkit-font-smoothing: antialiased; }
-a { color: var(--primary); text-decoration: none; }
+a { color: var(--primary); text-decoration: none; transition: color .15s var(--ease); }
+a:hover { color: var(--brand-blue-on-surface); text-decoration: underline; }
 h1, h2, h3, h4 { margin: 0 0 4px 0; font-weight: 700; letter-spacing: -0.01em; }
 p { margin: 0; }
 
@@ -169,32 +172,33 @@ p { margin: 0; }
 /* Sidebar */
 .sidebar {
   width: 240px;
-  background: var(--sidebar-bg);
-  color: var(--sidebar-text);
+  /* Same brand-blue family as the topbar (myfitness.in), oriented vertically to suit the
+     sidebar's shape — a deliberate brand statement, so it stays identical in both themes
+     rather than adapting to light/dark like a neutral surface. */
+  background: linear-gradient(180deg, var(--brand-blue) 0%, var(--brand-blue-light) 50%, var(--brand-blue) 100%);
+  color: rgba(255, 255, 255, 0.85);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   padding: 20px 14px;
-  border-right: 1px solid var(--border);
+  border-right: none;
+  box-shadow: 2px 0 12px rgba(0, 90, 130, 0.2);
   transition: width .2s var(--ease), padding .2s var(--ease);
   overflow: hidden;
 }
 .sidebar .brand {
-  /* Real MyFitness brand blue (myfitness.in), not a generic accent — a brand wordmark is
-     exempt from text-contrast rules (WCAG 1.4.3), so the raw brand color is fine here even
-     though it's too light-on-white for running text. */
-  color: var(--brand-blue);
+  color: #ffffff;
   font-weight: 800;
   font-size: 15px;
   padding: 6px 10px 20px 10px;
   letter-spacing: 0.01em;
   white-space: nowrap;
 }
-.sidebar .brand small { display: block; font-weight: 500; color: var(--text-faint); font-size: 11px; margin-top: 2px; }
+.sidebar .brand small { display: block; font-weight: 500; color: rgba(255, 255, 255, 0.7); font-size: 11px; margin-top: 2px; }
 .sidebar .brand-short { display: none; }
 .sidebar nav { display: flex; flex-direction: column; gap: 3px; flex: 1; overflow-y: auto; overflow-x: hidden; }
 .sidebar a.nav-link {
-  color: var(--sidebar-text);
+  color: rgba(255, 255, 255, 0.85);
   padding: 10px 14px;
   border-radius: 999px;
   font-size: 13.5px;
@@ -207,13 +211,12 @@ p { margin: 0; }
 }
 .sidebar a.nav-link svg { flex-shrink: 0; opacity: .7; transition: opacity .2s var(--ease); }
 .sidebar a.nav-link:hover svg { opacity: 1; }
-.sidebar a.nav-link:hover { background: var(--brand-blue-bg); color: var(--text); }
-.sidebar a.nav-link.active { background: var(--ink-pill); color: var(--ink-pill-text); box-shadow: 0 6px 16px -6px rgba(20, 21, 27, 0.45); }
-/* The active pill keeps its proven dark/white contrast for the label — only the icon picks
-   up the real brand blue, which reads clearly against the dark pill (~7.5:1) without ever
-   putting brand blue behind small text. */
-.sidebar a.nav-link.active svg { opacity: 1; stroke: var(--brand-blue-on-pill); }
-.sidebar .nav-section { color: var(--text-faint); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; padding: 16px 14px 6px; white-space: nowrap; }
+.sidebar a.nav-link:hover { background: rgba(255, 255, 255, 0.14); color: #ffffff; }
+.sidebar a.nav-link.active { background: #ffffff; color: var(--brand-blue); box-shadow: 0 6px 16px -6px rgba(0, 40, 60, 0.45); }
+/* Active pill flips to a white background so the label and icon both sit in solid brand
+   blue — the highest-contrast combination available against the blue sidebar itself. */
+.sidebar a.nav-link.active svg { opacity: 1; stroke: var(--brand-blue); }
+.sidebar .nav-section { color: rgba(255, 255, 255, 0.6); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; padding: 16px 14px 6px; white-space: nowrap; }
 
 /* Collapsible nav group (e.g. Approvals) — a clickable section header that shows/hides the
    links beneath it, remembering the user's choice (see toggleNavSection in layout.js). */
@@ -225,7 +228,7 @@ p { margin: 0; }
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  color: var(--text-faint);
+  color: rgba(255, 255, 255, 0.6);
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
@@ -234,7 +237,7 @@ p { margin: 0; }
   white-space: nowrap;
   transition: color .2s var(--ease);
 }
-.nav-section-toggle:hover { color: var(--text-muted); }
+.nav-section-toggle:hover { color: #ffffff; }
 .nav-section-toggle svg { width: 12px; height: 12px; flex-shrink: 0; opacity: .7; transform: rotate(90deg); transition: transform .2s var(--ease); }
 .nav-section-links { display: flex; flex-direction: column; gap: 3px; }
 .nav-section-group.collapsed .nav-section-toggle svg { transform: rotate(0deg); }
@@ -307,12 +310,24 @@ button, .btn {
   gap: 6px;
   transition: background .18s var(--ease), border-color .18s var(--ease), box-shadow .18s var(--ease), transform .12s var(--ease);
 }
-button:hover { background: var(--surface-2); border-color: #d8d7e8; }
+/* Default hover: a light brand-blue wash + blue border, so any button/link without its own
+   semantic color (primary/danger/etc.) reads as "on-brand" the moment you hover it. */
+button:hover { background: var(--brand-blue-bg); border-color: var(--brand-blue); }
 button:active { transform: scale(0.97); }
 button.primary { background: var(--ink-pill); color: var(--ink-pill-text); border-color: transparent; box-shadow: 0 6px 16px -6px rgba(20, 21, 27, 0.45); }
-button.primary:hover { background: var(--ink-pill-hover); }
+/* --brand-blue-on-surface is already contrast-checked to sit under white text in light mode
+   (dark blue) and under dark text in dark mode (bright blue) — reusing it here means the
+   primary CTA's hover is on-brand in both themes without a new low-contrast combination. */
+button.primary:hover { background: var(--brand-blue-on-surface); box-shadow: 0 6px 16px -6px rgba(0, 90, 130, 0.45); }
 button.danger { background: var(--red-bg); color: var(--red); border-color: transparent; }
+/* Danger keeps the red convention on hover too — "delete" should never look like a normal
+   brand action — so it gets its own hover instead of inheriting the generic blue one. */
+button.danger:hover { background: var(--red-solid); color: #fff; border-color: transparent; }
 button.ghost { background: transparent; border-color: transparent; }
+/* Ghost buttons had no hover feedback at all before (their resting rule reasserts
+   transparent at the same specificity as the generic button:hover) — give them the same
+   blue wash explicitly. */
+button.ghost:hover { background: var(--brand-blue-bg); border-color: transparent; }
 button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 button.small { padding: 6px 13px; font-size: 12px; }
 
@@ -327,10 +342,10 @@ input, select, textarea {
   width: 100%;
   transition: border-color .18s var(--ease), box-shadow .18s var(--ease);
 }
-input:hover, select:hover, textarea:hover { border-color: #cfcee2; }
+input:hover, select:hover, textarea:hover { border-color: var(--brand-blue-light); }
 input:focus, select:focus, textarea:focus {
   outline: none;
-  border-color: var(--primary);
+  border-color: var(--brand-blue);
   box-shadow: var(--shadow-focus);
 }
 label { font-size: 12.5px; font-weight: 700; color: var(--text-muted); display: block; margin-bottom: 5px; }
@@ -355,6 +370,14 @@ label { font-size: 12.5px; font-weight: 700; color: var(--text-muted); display: 
 .card + .card { margin-top: 16px; }
 .grid > .card + .card { margin-top: 0; }
 .card .card-title { font-size: 14px; font-weight: 800; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
+
+/* Chart cards in a shared grid row stretch to the height of their tallest sibling (e.g. the
+   donut chart next to two thin bar charts) — without this, a chart with less data just
+   floats at the top of its card, leaving a lopsided empty gap below it. Centering the chart
+   body in the remaining space keeps every card in the row visually balanced regardless of
+   how much each chart actually has to draw. */
+.chart-card { display: flex; flex-direction: column; }
+.chart-card .chart-body { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 220px; }
 
 .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; margin-bottom: 20px; }
 .kpi {
@@ -395,7 +418,7 @@ tr:not(:has(th)) { box-shadow: var(--shadow-sm); border-radius: var(--radius-sm)
 td:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
 td:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
 tr td { transition: background-color .15s var(--ease); }
-tr:hover td { background: var(--surface-2); }
+tr:hover td { background: var(--brand-blue-bg); }
 tr.sunday-row td { background: var(--red-bg); }
 tr.sunday-row:hover td { background: var(--red-bg); filter: brightness(0.97); }
 .table-wrap { overflow-x: auto; padding: 2px; }
@@ -443,7 +466,7 @@ tr.row-added td { animation: rowIn .5s var(--ease); }
 
 .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); margin-bottom: 18px; padding-bottom: 2px; }
 .tabs button { border: none; background: transparent; border-radius: 999px; padding: 9px 16px; margin-right: 0; color: var(--text-muted); font-weight: 700; box-shadow: none; transition: color .18s var(--ease), background .18s var(--ease); }
-.tabs button:hover { background: var(--surface-2); }
+.tabs button:hover:not(.active) { background: var(--brand-blue-bg); color: var(--brand-blue-on-surface); }
 .tabs button.active { color: var(--ink-pill-text); background: var(--ink-pill); }
 
 .filters-bar { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; align-items: end; }
@@ -451,6 +474,7 @@ tr.row-added td { animation: rowIn .5s var(--ease); }
 
 .pill-nav { display: flex; gap: 6px; margin-bottom: 16px; }
 .pill-nav a { padding: 8px 16px; border-radius: 999px; background: var(--surface); border: 1.5px solid var(--border); font-size: 12.5px; font-weight: 700; color: var(--text-muted); transition: background .18s var(--ease), color .18s var(--ease), box-shadow .18s var(--ease); }
+.pill-nav a:hover:not(.active) { background: var(--brand-blue-bg); border-color: var(--brand-blue-light); color: var(--brand-blue-on-surface); }
 .pill-nav a.active { background: var(--ink-pill); color: var(--ink-pill-text); border-color: transparent; box-shadow: 0 6px 16px -6px rgba(20, 21, 27, 0.45); }
 
 .text-muted { color: var(--text-muted); }

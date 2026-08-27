@@ -17,17 +17,17 @@ async function main() {
   content.innerHTML = `
     <div id="kpiGroups"></div>
     <div class="grid cols-3">
-      <div class="card">
+      <div class="card chart-card">
         <div class="card-title">Monthly Expense Trend</div>
-        <div id="trendChart"></div>
+        <div id="trendChart" class="chart-body"></div>
       </div>
-      <div class="card">
+      <div class="card chart-card">
         <div class="card-title">Local vs Outstation</div>
-        <div id="localOutstationChart"></div>
+        <div id="localOutstationChart" class="chart-body"></div>
       </div>
-      <div class="card">
+      <div class="card chart-card">
         <div class="card-title">Expense by Designation</div>
-        <div id="designationChart"></div>
+        <div id="designationChart" class="chart-body"></div>
       </div>
     </div>
   `;
@@ -98,9 +98,9 @@ async function main() {
 
   const trends = await api('/dashboard/trends');
   const byMonthShort = Object.fromEntries(Object.entries(trends.byMonth).map(([label, v]) => [fmtCycleShort(label), v]));
-  renderBarChart(document.getElementById('trendChart'), byMonthShort, { formatValue: (v) => fmtMoneyCompact(v) });
-  renderBarChart(document.getElementById('designationChart'), trends.byDesignation, { formatValue: (v) => fmtMoneyCompact(v) });
-  renderDonut(document.getElementById('localOutstationChart'), trends.localVsOutstation, { formatValue: (v) => fmtMoneyCompact(v) });
+  renderBarChart(document.getElementById('trendChart'), byMonthShort, { height: 220, formatValue: (v) => fmtMoneyCompact(v) });
+  renderBarChart(document.getElementById('designationChart'), trends.byDesignation, { height: 220, formatValue: (v) => fmtMoneyCompact(v) });
+  renderDonut(document.getElementById('localOutstationChart'), trends.localVsOutstation, { size: 190, formatValue: (v) => fmtMoneyCompact(v) });
 }
 main().catch((e) => toast(e.message, 'error'));
 </script>
