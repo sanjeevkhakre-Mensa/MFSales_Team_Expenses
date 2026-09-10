@@ -1,0 +1,50 @@
+# Render Blueprint — deploys the whole app (backend API + statically-served frontend) as one
+# web service, plus a managed Postgres database. Push this file to the repo root, then in the
+# Render dashboard: New -> Blueprint -> select this repo. Render reads this file and sets both
+# services up together.
+#
+# IMPORTANT: the database plan is deliberately "starter" (paid, ~$7/mo), not "free" — Render
+# auto-deletes free Postgres databases after 30 days, which would silently destroy this app's
+# real employee/claim data again (see 2026-09-10 incident). Do not change this to free for a
+# database holding real data.
+
+databases:
+  - name: myfitness-expense-db
+    databaseName: fmcg_expense
+    user: expense_app
+    plan: starter
+    region: singapore
+
+services:
+  - type: web
+    name: myfitness-expense-app
+    runtime: node
+    rootDir: backend
+    plan: free
+    region: singapore
+    buildCommand: npm install && npx prisma generate && npx prisma migrate deploy
+    startCommand: npm start
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: myfitness-expense-db
+          property: connectionString
+      - key: JWT_SECRET
+        sync: false
+      - key: JWT_EXPIRES_IN
+        value: 8h
+      - key: NODE_ENV
+        value: production
+      - key: CLAIM_NUMBER_PREFIX
+        value: EXP
+      - key: DISTANCE_PROVIDER
+        value: none
+      - key: STORAGE_ROOT
+        value: ./storage/documents
+      - key: EXPORT_ROOT
+        value: ./storage/exports
+    # NOTE: no persistent disk attached — Render's free web-service plan doesn't support one.
+    # Anything written to STORAGE_ROOT/EXPORT_ROOT (uploaded claim documents, generated Excel
+    # exports) will be WIPED on every redeploy or restart until this is upgraded to at least
+    # the "Starter" instance type and a disk block is added here. Fine for getting a real
+    # HTTPS URL live first; revisit before relying on document uploads in production.

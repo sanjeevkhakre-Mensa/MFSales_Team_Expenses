@@ -48,7 +48,9 @@ function renderDonut(container, dataObj, { size = 160, strokeWidth = 15, formatV
     container.innerHTML = '<div class="text-muted" style="padding:20px 0">No data yet.</div>';
     return;
   }
-  const colors = ['#4f5fd6', '#2fb6ac', '#f2a33e', '#e8628c', '#7c5cd6'];
+  // Token-driven, not hardcoded hex, so the chart palette stays in lockstep with the rest of
+  // the app's theme (and switches correctly between light/dark).
+  const colors = ['var(--primary)', 'var(--accent-2)', 'var(--yellow)', 'var(--pink-ink)', 'var(--lavender-ink)'];
   const cx = size / 2, cy = size / 2;
   const r = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * r;

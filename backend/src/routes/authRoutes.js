@@ -37,6 +37,11 @@ router.post(
         id: user.id,
         email: user.email,
         roles: user.roles.map((r) => r.role),
+        // Flat employeeId alongside the nested `employee` object, matching the shape the
+        // `authenticate` middleware builds for req.user on every other request — without
+        // this, code written against the (more common) flat shape silently breaks only on
+        // the object that came straight from login. See claim-detail.html's isAssignedReviewer.
+        employeeId: user.employeeId,
         employee: user.employee
           ? { id: user.employee.id, name: user.employee.name, employeeCode: user.employee.employeeCode, designation: user.employee.designation.label, baseCity: user.employee.baseCity.name }
           : null,

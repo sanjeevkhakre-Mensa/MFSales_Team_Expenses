@@ -5,9 +5,17 @@
 <title>Claim Detail — MYFITNESS - SALES TEAM Expense Management</title>
 <link rel="stylesheet" href="/css/app.css" />
 <style>
+  /* A checker's edit affordance here used to be a lone 10px, 60%-opacity pencil trailing the
+     badge text — easy to mistake for read-only at a glance (a real reviewer reported exactly
+     that: couldn't tell this was clickable). Now it's a persistent, always-visible pill-style
+     "Edit" tag rather than something you only notice on hover. */
   .editable-cell { cursor: pointer; border-radius: var(--radius-sm); transition: background-color .15s var(--ease, ease); }
   .editable-cell:hover { background: var(--primary-bg); box-shadow: inset 0 0 0 1px var(--primary); }
-  .editable-cell::after { content: "✎"; font-size: 10px; color: var(--primary); margin-left: 6px; opacity: .6; }
+  .editable-cell::after {
+    content: "✎ Edit"; font-size: 10.5px; font-weight: 700; color: var(--primary);
+    margin-left: 8px; padding: 2px 7px; border-radius: 999px; background: var(--primary-bg);
+    white-space: nowrap; vertical-align: middle;
+  }
   .inline-edit-form { display: flex; flex-direction: column; gap: 6px; min-width: 260px; padding: 4px 0; }
   .inline-edit-form .row2 { display: flex; gap: 8px; }
   .inline-edit-form input, .inline-edit-form textarea { padding: 5px 7px; font-size: 12.5px; }
@@ -45,7 +53,11 @@ async function load(content) {
   const activeStage = Object.keys(STAGE_STATUS).find((s) => STAGE_STATUS[s] === claim.status);
   const hasStageRole = activeStage && user.roles.includes(STAGE_ROLE[activeStage]);
   const assigneeField = activeStage && STAGE_ASSIGNEE_FIELD[activeStage];
-  const isAssignedReviewer = !assigneeField || user.employeeId === claim.employee[assigneeField];
+  // The logged-in user object (from /auth/login) nests the id as user.employee.id, not a
+  // flat user.employeeId — using the wrong shape here silently failed this check for every
+  // SM/RSM reviewer (undefined never equals a real id), hiding Edit/Deduct even for the
+  // correctly-assigned reviewer. CENTRAL wasn't affected since it has no assigneeField.
+  const isAssignedReviewer = !assigneeField || (user.employee && user.employee.id === claim.employee[assigneeField]);
   const canAct = activeStage && (user.roles.includes('ADMIN') || (hasStageRole && isAssignedReviewer));
   currentActiveStage = activeStage;
   currentCanAct = canAct;
@@ -63,7 +75,10 @@ async function load(content) {
       <div class="kpi"><div class="kpi-label">Original Claim</div><div class="kpi-value">${fmtMoney(claim.originalClaimAmount)}</div></div>
       <div class="kpi"><div class="kpi-label">System Eligible</div><div class="kpi-value">${fmtMoney(claim.systemEligibleAmount)}</div></div>
       <div class="kpi"><div class="kpi-label">Total Deduction</div><div class="kpi-value">${fmtMoney(claim.totalDeduction)}</div></div>
-      <div class="kpi"><div class="kpi-label">Final Payable</div><div class="kpi-value">${fmtMoney(claim.finalPayable)}</div></div>
+      <div class="kpi">
+        <div class="kpi-label">${claim.finalPayable != null ? 'Final Payable' : 'Payable (running estimate)'}</div>
+        <div class="kpi-value">${fmtMoney(claim.finalPayable != null ? claim.finalPayable : Number(claim.originalClaimAmount) - Number(claim.totalDeduction))}</div>
+      </div>
     </div>
 
     ${canAct ? actionPanelHtml(activeStage) : ''}

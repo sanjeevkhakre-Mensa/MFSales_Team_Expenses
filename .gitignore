@@ -22,3 +22,7 @@ backend/prisma/seedData/
 # absolute paths, not part of the running app.
 backend/importUserList.js
 backend/generateFinalReport.js
+
+# Real employee names, IDs, designations, and reporting-line data extracted from the
+# company's real org chart. Never commit — regardless of repo visibility.
+/userlist_extracted.json

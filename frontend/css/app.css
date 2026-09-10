@@ -1,27 +1,37 @@
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
 :root {
-  --bg: #eef1f7;
+  /* Cool slate neutrals (not lavender-tinted) so the whole shell reads as one deliberate
+     "enterprise blue" system instead of a warm/cool mismatch against the brand accent. */
+  --bg: #f0f3f8;
   --surface: #ffffff;
-  --surface-2: #f6f5fb;
-  --border: #e7e6f0;
-  --text: #16181f;
-  --text-muted: #6c7180;
-  --text-faint: #9a9fac;
-  --primary: #4f5fd6;
-  --primary-dark: #3a48b8;
-  --primary-light: #7c88e6;
-  --primary-bg: #e8e9fb;
-  --accent-2: #2fb6ac;
-  --ink-pill: #14151b;
-  --ink-pill-hover: #292a33;
-  --ink-pill-text: #ffffff;
-  --topbar-bg: rgba(238, 241, 247, 0.7);
+  --surface-2: #f4f6fa;
+  --border: #e3e8f0;
+  --text: #101828;
+  --text-muted: #4b5468;
+  --text-faint: #94a0b4;
 
-  /* MyFitness's own real brand blue (myfitness.in --colorBtnPrimary), used for the sidebar
-     wordmark, the active nav item's icon accent, and the topbar's brand edge — never as a
-     small-text-on-background color pairing, since #00aeef's contrast against white/black is
-     too low for that (fine for a logotype, which WCAG exempts, and for accents/icons). */
+  /* --primary is the SAME brand-blue family used by the sidebar/topbar below, not a separate
+     indigo — previously this app ran two unrelated accent colors (an indigo --primary plus
+     the real MyFitness brand blue), which is exactly the kind of inconsistency that reads as
+     "unpolished" in an enterprise product. Every link, badge, chart bar, focus ring and the
+     sidebar/topbar now derive from one hue. --brand-blue-on-surface (#00688f) is a deepened,
+     contrast-checked variant of the raw brand blue (5.8:1 on white — the raw #00aeef is only
+     ~2.5:1, too low for text) so it's safe for links/badge text as well as decorative use. */
+  --primary: #00688f;
+  --primary-dark: #004c6b;
+  --primary-light: #00aeef;
+  --primary-bg: rgba(0, 174, 239, 0.1);
+  --accent-2: #2fb6ac;
+  --ink-pill: #101828;
+  --ink-pill-hover: #29344a;
+  --ink-pill-text: #ffffff;
+  --topbar-bg: rgba(240, 243, 248, 0.7);
+
+  /* MyFitness's own real brand blue (myfitness.in --colorBtnPrimary), used for the sidebar,
+     topbar, and now aliased into --primary above — never as a small-text-on-background color
+     pairing on its own, since raw #00aeef's contrast against white/black is too low for that
+     (fine for a logotype, which WCAG exempts, and for accents/icons/large surfaces). */
   --brand-blue: #00aeef;
   --brand-blue-light: #5cd6ff;
   /* The active pill is DARK in light mode (see --ink-pill below), so the base brand blue
@@ -33,10 +43,12 @@
   --brand-blue-bg: rgba(0, 174, 239, 0.1);
 
   --sidebar-bg: #ffffff;
-  --sidebar-text: #6c7180;
+  --sidebar-text: #4b5468;
 
-  --mint: #cdf2df;
-  --mint-ink: #197a52;
+  /* --mint is deliberately aliased to the green tokens below, not a separate hex, so there's
+     one green in the whole app instead of two slightly different ones. */
+  --mint: var(--green-bg);
+  --mint-ink: var(--green);
   --teal: #c3edea;
   --teal-ink: #187b76;
   --lavender: #e2dbf9;
@@ -55,12 +67,12 @@
   --red-bg: #fbdfe4;
   --red-solid: #c23b4d;
 
-  --radius: 20px;
-  --radius-sm: 13px;
-  --shadow-sm: 0 1px 2px rgba(30, 30, 60, 0.04), 0 2px 10px rgba(30, 30, 60, 0.05);
-  --shadow-md: 0 16px 36px -14px rgba(30, 30, 60, 0.16), 0 4px 10px rgba(30, 30, 60, 0.05);
-  /* Blue to match the brand accent used for every other hover/focus cue in the app, not the
-     older indigo --primary — see the button/input/link hover rules below. */
+  /* Tightened from 20px/13px — still clearly rounded and modern, but less "bubbly consumer
+     app" and more in line with premium financial-tool products (Stripe/Linear-adjacent). */
+  --radius: 16px;
+  --radius-sm: 10px;
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.04), 0 2px 10px rgba(16, 24, 40, 0.05);
+  --shadow-md: 0 16px 36px -14px rgba(16, 24, 40, 0.16), 0 4px 10px rgba(16, 24, 40, 0.05);
   --shadow-focus: 0 0 0 3.5px rgba(0, 174, 239, 0.2);
   --ease: cubic-bezier(.22, 1, .36, 1);
   font-family: "Plus Jakarta Sans", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -78,10 +90,13 @@
     --text: #eef0f6;
     --text-muted: #a7acbd;
     --text-faint: #757b8c;
-    --primary: #6c78e8;
-    --primary-dark: #838ef0;
-    --primary-light: #9aa3f2;
-    --primary-bg: rgba(108, 120, 232, 0.18);
+    /* Same unification as light mode: --primary rides the brand-blue family instead of a
+       separate indigo. The raw brand blue already has ~7.3:1 contrast on this dark surface
+       (recall #00aeef only needed toning down for LIGHT backgrounds), so it's used directly. */
+    --primary: #00aeef;
+    --primary-dark: #00688f;
+    --primary-light: #23c3ff;
+    --primary-bg: rgba(0, 174, 239, 0.18);
     --accent-2: #3fd0c4;
     --ink-pill: #eef0f6;
     --ink-pill-hover: #ffffff;
@@ -101,7 +116,7 @@
     --sidebar-bg: #1b1d28;
     --sidebar-text: #a7acbd;
 
-    --mint: rgba(31, 157, 99, 0.22); --mint-ink: #6fe3ab;
+    --mint: var(--green-bg); --mint-ink: var(--green);
     --teal: rgba(47, 182, 172, 0.22); --teal-ink: #6fe0d6;
     --lavender: rgba(91, 70, 184, 0.3); --lavender-ink: #b8aef5;
     --pink: rgba(168, 61, 104, 0.28); --pink-ink: #f2a0c0;
@@ -123,10 +138,10 @@
   --text: #eef0f6;
   --text-muted: #a7acbd;
   --text-faint: #757b8c;
-  --primary: #6c78e8;
-  --primary-dark: #838ef0;
-  --primary-light: #9aa3f2;
-  --primary-bg: rgba(108, 120, 232, 0.18);
+  --primary: #00aeef;
+  --primary-dark: #00688f;
+  --primary-light: #23c3ff;
+  --primary-bg: rgba(0, 174, 239, 0.18);
   --accent-2: #3fd0c4;
   --ink-pill: #eef0f6;
   --ink-pill-hover: #ffffff;
@@ -142,7 +157,7 @@
   --sidebar-bg: #1b1d28;
   --sidebar-text: #a7acbd;
 
-  --mint: rgba(31, 157, 99, 0.22); --mint-ink: #6fe3ab;
+  --mint: var(--green-bg); --mint-ink: var(--green);
   --teal: rgba(47, 182, 172, 0.22); --teal-ink: #6fe0d6;
   --lavender: rgba(91, 70, 184, 0.3); --lavender-ink: #b8aef5;
   --pink: rgba(168, 61, 104, 0.28); --pink-ink: #f2a0c0;
@@ -160,7 +175,7 @@
 html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-size: 14px; -webkit-font-smoothing: antialiased; }
 a { color: var(--primary); text-decoration: none; transition: color .15s var(--ease); }
 a:hover { color: var(--brand-blue-on-surface); text-decoration: underline; }
-h1, h2, h3, h4 { margin: 0 0 4px 0; font-weight: 700; letter-spacing: -0.01em; }
+h1, h2, h3, h4 { margin: 0 0 4px 0; font-weight: 700; letter-spacing: -0.02em; }
 p { margin: 0; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -360,7 +375,7 @@ label { font-size: 12.5px; font-weight: 700; color: var(--text-muted); display: 
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow-sm);
-  padding: 20px;
+  padding: 22px;
   transition: box-shadow .25s var(--ease), transform .25s var(--ease);
 }
 .card:hover { box-shadow: var(--shadow-md); }
@@ -384,7 +399,7 @@ label { font-size: 12.5px; font-weight: 700; color: var(--text-muted); display: 
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 18px;
+  padding: 20px;
   box-shadow: var(--shadow-sm);
   transition: box-shadow .25s var(--ease), transform .25s var(--ease);
   display: flex;
@@ -392,10 +407,13 @@ label { font-size: 12.5px; font-weight: 700; color: var(--text-muted); display: 
   gap: 12px;
 }
 .kpi:hover { box-shadow: var(--shadow-md); transform: translateY(-2px); }
+/* Default (untoned) KPI icon now rides the brand-blue accent instead of an unrelated purple
+   — the two hero financial numbers (Total Claims, Total Claimed) should visually anchor to
+   the same brand color as the rest of the shell, not a leftover scaffold color. */
 .kpi .kpi-icon {
   flex-shrink: 0; width: 38px; height: 38px; border-radius: 12px;
   display: flex; align-items: center; justify-content: center;
-  background: var(--lavender); color: var(--lavender-ink);
+  background: var(--primary-bg); color: var(--primary);
   font-size: 16px;
 }
 .kpi .kpi-icon.mint { background: var(--mint); color: var(--mint-ink); }
@@ -408,7 +426,7 @@ label { font-size: 12.5px; font-weight: 700; color: var(--text-muted); display: 
 .kpi-group-label { font-size: 12px; font-weight: 800; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 10px; }
 .kpi .kpi-body { min-width: 0; }
 .kpi .kpi-label { font-size: 12px; color: var(--text-muted); font-weight: 700; }
-.kpi .kpi-value { font-size: 23px; font-weight: 800; margin-top: 3px; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.kpi .kpi-value { font-size: 26px; font-weight: 800; margin-top: 3px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .kpi .kpi-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
 
 table { width: 100%; border-collapse: separate; border-spacing: 0 8px; font-size: 13px; }
