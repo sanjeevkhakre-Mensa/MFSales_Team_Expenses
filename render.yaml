@@ -3,16 +3,17 @@
 # Render dashboard: New -> Blueprint -> select this repo. Render reads this file and sets both
 # services up together.
 #
-# IMPORTANT: the database plan is deliberately "starter" (paid, ~$7/mo), not "free" — Render
-# auto-deletes free Postgres databases after 30 days, which would silently destroy this app's
-# real employee/claim data again (see 2026-09-10 incident). Do not change this to free for a
-# database holding real data.
+# NOTE: database plan is "free" per explicit user choice, despite the risk below — Render
+# auto-deletes free Postgres databases after 30 days of the database's creation date, which
+# would silently destroy this app's real data again (see 2026-09-10 incident) unless someone
+# upgrades the plan or takes a fresh backup before that deadline. Put a reminder on the
+# calendar for ~25 days after this is created.
 
 databases:
   - name: myfitness-expense-db
     databaseName: fmcg_expense
     user: expense_app
-    plan: starter
+    plan: free
     region: singapore
 
 services:
